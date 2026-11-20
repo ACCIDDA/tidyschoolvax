@@ -116,14 +116,14 @@ consolidate_api_cols <- function(df, col_name) {
 
 #' Load a geocoding cache and merge it into the unique-schools table
 #'
-#' Reads a previously saved \code{.rds} cache file (if it exists) and fills
+#' Reads a previously saved cache file (if it exists) and fills
 #' in \code{place_id}, coordinates, and address fields for any schools that
 #' were already geocoded.  Schools not found in the cache are left untouched
 #' so that subsequent geocoding steps can handle them.
 #'
 #' @param unique_schools A data frame of unique schools with at least a
 #'   \code{school_name} column.
-#' @param save_path Character scalar.  Full path to the \code{.rds} cache file
+#' @param save_path Character scalar.  Full path to the \code{.parquet} cache file
 #'   written by \code{run_full_geocoding}.
 #'
 #' @return The \code{unique_schools} data frame augmented with cached geocoding
@@ -162,12 +162,12 @@ load_and_merge_cache <- function(unique_schools, save_path) {
     )
   
   # ── Early exit when no cache exists ──────────────────────────────────────────
-  if (!file.exists(save_path)) {
+  if (!.cache_exists(save_path)) {
     cat("  No cache file found. Proceeding straight to geocoding.\n")
     return(result)
   }
   
-  cache_raw  <- readRDS(save_path)
+  cache_raw  <- .read_cache_table(save_path)
   key_cols_1 <- .cache_key_cols(result, cache_raw)
   cache <- cache_raw %>%
     dplyr::distinct(dplyr::across(dplyr::all_of(key_cols_1)), .keep_all = TRUE)
@@ -572,9 +572,9 @@ process_chunk <- function(chunk_df, google_api_key) {
 #' @keywords internal
 .geocoding_cache_paths <- function(geo_dir) {
   c(
-    geocoded = file.path(geo_dir, "geocoded_cache.rds"),
-    progress = file.path(geo_dir, "geocoding_progress.rds"),
-    status   = file.path(geo_dir, "status_cache.rds")
+    geocoded = file.path(geo_dir, "geocoded_cache.parquet"),
+    progress = file.path(geo_dir, "geocoding_progress.parquet"),
+    status   = file.path(geo_dir, "status_cache.parquet")
   )
 }
 
@@ -593,7 +593,7 @@ process_chunk <- function(chunk_df, google_api_key) {
 #'         coordinates or a Place ID.
 #'   \item Geocodes schools that lack a street address entirely.
 #' }
-#' Results are saved to an \code{.rds} cache after each API chunk so that the
+#' Results are saved to a Parquet cache after each API chunk so that the
 #' function can be resumed after an interruption.  Chunks whose schools are
 #' all fully cached (no API calls needed) are optionally processed in parallel
 #' via \pkg{furrr}.
@@ -603,7 +603,7 @@ process_chunk <- function(chunk_df, google_api_key) {
 #'   \code{city}, \code{zip}, and \code{county_std} are optional but improve
 #'   accuracy.
 #' @param geo_dir Character scalar.  Path to the directory used for cache files
-#'   (\code{geocoded_cache.rds} and \code{geocoding_progress.rds}).
+#'   (\code{geocoded_cache.parquet} and \code{geocoding_progress.parquet}).
 #' @param google_api_key Character scalar.  Google Geocoding API key (typically
 #'   read from \code{Sys.getenv("GOOGLEGEO_API_KEY")}).
 #' @param parallel_cache Logical scalar.  When \code{TRUE} (default), chunks
@@ -619,7 +619,7 @@ process_chunk <- function(chunk_df, google_api_key) {
 #' @return A data frame with the same rows as \code{unique_schools} and
 #'   additional columns \code{lat}, \code{lon}, \code{place_id},
 #'   \code{formatted_address}, and \code{geo_source}.  The result is also
-#'   written to \code{file.path(geo_dir, "geocoded_cache.rds")}.
+#'   written to \code{file.path(geo_dir, "geocoded_cache.parquet")}.
 #'
 #' @export
 run_full_geocoding <- function(unique_schools, geo_dir, google_api_key,
@@ -662,8 +662,8 @@ run_full_geocoding <- function(unique_schools, geo_dir, google_api_key,
     processed_chunks <- c()
     results_list <- list()
     
-    if (file.exists(progress_path)) {
-      progress_data <- readRDS(progress_path)
+    if (.cache_exists(progress_path)) {
+      progress_data <- .read_progress(progress_path)
       processed_chunks <- progress_data$processed_chunks
       if (!is.null(progress_data$results_list)) {
         results_list <- progress_data$results_list
@@ -738,14 +738,7 @@ run_full_geocoding <- function(unique_schools, geo_dir, google_api_key,
         cat("    Saving progress and stopping...\n")
         
         # Save partial results before stopping
-        progress_data <- list(
-          processed_chunks = processed_chunks,
-          results_list = results_list,
-          error_chunk = i,
-          error_message = e$message,
-          timestamp = Sys.time()
-        )
-        if (!.api_dry_run()) saveRDS(progress_data, progress_path)
+        if (!.api_dry_run()) .write_progress(results_list, progress_path)
         cat(sprintf("    Progress saved to: %s\n", progress_path))
         cat("    Run the function again to resume from this point.\n\n")
         
@@ -756,13 +749,7 @@ run_full_geocoding <- function(unique_schools, geo_dir, google_api_key,
       processed_chunks <- c(processed_chunks, i)
       
       # Save progress after each API chunk (not in a dry run)
-      progress_data <- list(
-        processed_chunks = processed_chunks,
-        results_list = results_list,
-        chunks_remaining = n_chunks - length(processed_chunks),
-        timestamp = Sys.time()
-      )
-      if (!.api_dry_run()) saveRDS(progress_data, progress_path)
+      if (!.api_dry_run()) .write_progress(results_list, progress_path)
       
       cat(sprintf(" Done (%d/%d chunks)\n", length(processed_chunks), n_chunks))
       
@@ -776,8 +763,8 @@ run_full_geocoding <- function(unique_schools, geo_dir, google_api_key,
     results <- dplyr::bind_rows(results_list[as.character(seq_along(chunks))])
     
     # All chunks processed - clean up progress file
-    if (file.exists(progress_path)) {
-      file.remove(progress_path)
+    if (.cache_exists(progress_path)) {
+      unlink(c(progress_path, .legacy_rds_path(progress_path)))
       cat("Geocoding progress file cleaned up.\n")
     }
     
@@ -798,8 +785,8 @@ run_full_geocoding <- function(unique_schools, geo_dir, google_api_key,
   # call didn't happen to touch. Rows from this call win over stale entries
   # for the same school; everything else in the existing cache is preserved.
   results_to_save <- results
-  if (file.exists(save_path)) {
-    existing_cache <- tryCatch(readRDS(save_path), error = function(e) NULL)
+  if (.cache_exists(save_path)) {
+    existing_cache <- tryCatch(.read_cache_table(save_path), error = function(e) NULL)
     if (!is.null(existing_cache) && nrow(existing_cache) > 0) {
       key_cols <- if ("county_std" %in% names(results) && "county_std" %in% names(existing_cache)) {
         c("school_name", "county_std")
@@ -813,7 +800,7 @@ run_full_geocoding <- function(unique_schools, geo_dir, google_api_key,
   if (.api_dry_run()) {
     cat("Dry run: cache not written.\n")
   } else {
-    saveRDS(results_to_save, save_path)
+    .write_cache_table(results_to_save, save_path)
     cat(sprintf("Cache saved to: %s\n", save_path))
   }
   
@@ -987,7 +974,7 @@ get_business_status <- function(place_id, google_api_key) {
 #' than a business) or \code{"not_available"}; only never-tried places and
 #' \code{"transient_error"} failures are queried again.
 #'
-#' The cache at \code{file.path(geo_dir, "status_cache.rds")} is one row per
+#' The cache at \code{file.path(geo_dir, "status_cache.parquet")} is one row per
 #' \code{place_id} and is merged (upserted) on every call rather than
 #' overwritten, so callers passing different sets of places (e.g.
 #' \code{\link{add_google_name_variants}} and the final enrichment step in
@@ -995,7 +982,7 @@ get_business_status <- function(place_id, google_api_key) {
 #'
 #' @param df A data frame containing at least a \code{place_id} column.
 #' @param geo_dir Character scalar.  Path to the directory used for
-#'   \code{status_cache.rds}.
+#'   \code{status_cache.parquet}.
 #' @param google_api_key Character scalar.  Google Places API key (typically
 #'   read from \code{Sys.getenv("GOOGLEGEO_API_KEY")}).
 #' @param nces_ref Optional NCES reference from
@@ -1015,7 +1002,7 @@ get_business_status <- function(place_id, google_api_key) {
 #'   NCES — the signal used elsewhere in the package to detect school
 #'   renames), \code{status_reason}, \code{business_source}, and
 #'   \code{nces_id}.  Newly looked-up places are merged into
-#'   \code{file.path(geo_dir, "status_cache.rds")}.
+#'   \code{file.path(geo_dir, "status_cache.parquet")}.
 #'
 #' @importFrom furrr future_map
 #' @export
@@ -1132,7 +1119,7 @@ run_school_status_with_cache <- function(df, geo_dir, google_api_key, nces_ref =
       new_status,
       status_cache %>% dplyr::filter(!place_id %in% ids_to_search)
     )
-    saveRDS(status_cache, status_path)
+    .write_cache_table(status_cache, status_path)
   }
 
   df$status_reason[!has_id]   <- "missing_place_id"
@@ -1147,7 +1134,7 @@ run_school_status_with_cache <- function(df, geo_dir, google_api_key, nces_ref =
 # re-queried by run_school_status_with_cache().
 .status_resolved_reasons <- c("success", "not_available")
 
-# Internal: read status_cache.rds as one row per place_id with the four
+# Internal: read status_cache.parquet as one row per place_id with the four
 # status columns. Accepts both the current place_id-keyed format and older
 # caches that saved the whole per-school data frame.
 .read_status_cache <- function(status_path) {
@@ -1158,9 +1145,9 @@ run_school_status_with_cache <- function(df, geo_dir, google_api_key, nces_ref =
     status_reason     = character(),
     business_source   = character()
   )
-  if (!file.exists(status_path)) return(empty)
+  if (!.cache_exists(status_path)) return(empty)
 
-  status_cache <- readRDS(status_path)
+  status_cache <- .read_cache_table(status_path)
   if (!all(c("place_id", "business_status") %in% names(status_cache))) {
     message("Cache file found but missing required columns — skipping cache merge.")
     return(empty)
@@ -1258,11 +1245,11 @@ retry_transient_errors <- function(df,
 #' Clear the geocoding cache
 #'
 #' Deletes some or all of the three cache files a state's \code{state_geo_dir}
-#' accumulates: \code{geocoded_cache.rds} (place_id/coordinates/address, from
+#' accumulates: \code{geocoded_cache.parquet} (place_id/coordinates/address, from
 #' \code{\link{run_full_geocoding}} and \code{\link{resolve_school_place_ids}}),
-#' \code{status_cache.rds} (\code{business_status}/\code{google_place_name},
+#' \code{status_cache.parquet} (\code{business_status}/\code{google_place_name},
 #' from \code{\link{run_school_status_with_cache}} and
-#' \code{\link{add_google_name_variants}}), and \code{geocoding_progress.rds}
+#' \code{\link{add_google_name_variants}}), and \code{geocoding_progress.parquet}
 #' (resume state for an interrupted geocoding run).
 #'
 #' @details
@@ -1313,7 +1300,7 @@ clear_geocoding_cache <- function(state_geo_dir,
 
   if ("geocoded" %in% what && !isTRUE(force)) {
     stop(
-      "Clearing 'geocoded_cache.rds' forces every school to be re-geocoded ",
+      "Clearing 'geocoded_cache.parquet' forces every school to be re-geocoded ",
       "via the Google API next run (API quota + time, proportional to your ",
       "school count). Pass force = TRUE to confirm you want that.",
       call. = FALSE
@@ -1322,12 +1309,12 @@ clear_geocoding_cache <- function(state_geo_dir,
 
   cache_paths <- .geocoding_cache_paths(state_geo_dir)[what]
 
-  if ("progress" %in% what && file.exists(cache_paths[["progress"]])) {
-    progress_data <- tryCatch(readRDS(cache_paths[["progress"]]), error = function(e) NULL)
+  if ("progress" %in% what && .cache_exists(cache_paths[["progress"]])) {
+    progress_data <- tryCatch(.read_progress(cache_paths[["progress"]]), error = function(e) NULL)
     n_done <- length(progress_data$processed_chunks)
     if (!is.null(progress_data) && n_done > 0) {
       message(
-        "geocoding_progress.rds has ", n_done, " chunk(s) already completed ",
+        "geocoding_progress.parquet has ", n_done, " chunk(s) already completed ",
         "from an interrupted run. Removing it means the next run starts that ",
         "geocoding batch over from scratch instead of resuming — re-running ",
         "the pipeline without clearing this file resumes automatically."
@@ -1338,8 +1325,10 @@ clear_geocoding_cache <- function(state_geo_dir,
   removed <- character(0)
   skipped <- character(0)
   for (path in cache_paths) {
-    if (file.exists(path)) {
-      file.remove(path)
+    # a legacy .rds of the same name goes too, or it would be read back
+    existing <- Filter(file.exists, c(path, .legacy_rds_path(path)))
+    if (length(existing) > 0L) {
+      unlink(existing)
       removed <- c(removed, path)
     } else {
       skipped <- c(skipped, path)

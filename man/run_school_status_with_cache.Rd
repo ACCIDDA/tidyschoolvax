@@ -16,7 +16,7 @@ run_school_status_with_cache(
 \item{df}{A data frame containing at least a \code{place_id} column.}
 
 \item{geo_dir}{Character scalar.  Path to the directory used for
-\code{status_cache.rds}.}
+\code{status_cache.parquet}.}
 
 \item{google_api_key}{Character scalar.  Google Places API key (typically
 read from \code{Sys.getenv("GOOGLEGEO_API_KEY")}).}
@@ -40,7 +40,7 @@ The input data frame with additional columns \code{business_status},
   NCES — the signal used elsewhere in the package to detect school
   renames), \code{status_reason}, \code{business_source}, and
   \code{nces_id}.  Newly looked-up places are merged into
-  \code{file.path(geo_dir, "status_cache.rds")}.
+  \code{file.path(geo_dir, "status_cache.parquet")}.
 }
 \description{
 Merges any previously saved status cache, then calls the Google Places API
@@ -52,7 +52,7 @@ than a business) or \code{"not_available"}; only never-tried places and
 \code{"transient_error"} failures are queried again.
 }
 \details{
-The cache at \code{file.path(geo_dir, "status_cache.rds")} is one row per
+The cache at \code{file.path(geo_dir, "status_cache.parquet")} is one row per
 \code{place_id} and is merged (upserted) on every call rather than
 overwritten, so callers passing different sets of places (e.g.
 \code{\link{add_google_name_variants}} and the final enrichment step in

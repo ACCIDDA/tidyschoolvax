@@ -74,13 +74,13 @@ test_that("callers with different place_id sets don't evict each other's cache",
 
 test_that("transient errors are retried and keep previously known values", {
   dir <- local_status_env()
-  saveRDS(
+  .write_cache_table(
     data.frame(place_id = c("A", "B"),
                business_status = c("OPERATIONAL", NA),
                google_place_name = c("Old A", NA),
                status_reason = c("transient_error", "not_available"),
                business_source = c("google", NA)),
-    file.path(dir, "status_cache.rds")
+    file.path(dir, "status_cache.parquet")
   )
   mock <- mock_place_details()  # every call fails
   local_mocked_bindings(get_place_details = mock$fn)
@@ -116,7 +116,7 @@ test_that("failed lookups preserve enriched input for duplicate place_ids withou
   expect_equal(out$google_place_name, df$google_place_name)
   expect_equal(out$status_reason, df$status_reason)
   expect_equal(out$business_source, df$business_source)
-  cache <- readRDS(file.path(dir, "status_cache.rds"))
+  cache <- .read_cache_table(file.path(dir, "status_cache.parquet"))
   expect_equal(cache$business_status, "OPERATIONAL")
   expect_equal(cache$google_place_name, "Known School")
 })
@@ -124,10 +124,10 @@ test_that("failed lookups preserve enriched input for duplicate place_ids withou
 test_that("an old per-school cache is read, and pre-name caches are refreshed once", {
   dir <- local_status_env()
   # Old format: one row per school, repeated place_ids, no google_place_name.
-  saveRDS(
+  .write_cache_table(
     data.frame(school_id = 1:3, place_id = c("A", "A", "B"),
                business_status = c("OPERATIONAL", "OPERATIONAL", "OPERATIONAL")),
-    file.path(dir, "status_cache.rds")
+    file.path(dir, "status_cache.parquet")
   )
   mock <- mock_place_details(list(
     A = list(business_status = "OPERATIONAL", google_place_name = "A"),
@@ -139,7 +139,7 @@ test_that("an old per-school cache is read, and pre-name caches are refreshed on
   expect_equal(sort(mock$calls()), c("A", "B"))
   expect_equal(out$google_place_name, c("A", "B"))
 
-  cache <- readRDS(file.path(dir, "status_cache.rds"))
+  cache <- .read_cache_table(file.path(dir, "status_cache.parquet"))
   expect_equal(sort(cache$place_id), c("A", "B"))
 
   run_status(data.frame(place_id = c("A", "B")), dir)

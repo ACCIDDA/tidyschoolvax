@@ -218,7 +218,7 @@ test_that("run_school_status_with_cache takes NCES matches without calling Googl
   expect_equal(out$google_place_name[1], "Oak Elementary")
 
   # NCES answers are not written to the Google status cache.
-  expect_equal(readRDS(file.path(geo_dir, "status_cache.rds"))$place_id, "gX")
+  expect_equal(.read_cache_table(file.path(geo_dir, "status_cache.parquet"))$place_id, "gX")
 
   # Without NCES, every place goes to Google (cached gX is reused).
   google_calls <- character()

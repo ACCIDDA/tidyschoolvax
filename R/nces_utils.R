@@ -384,7 +384,7 @@ match_places_to_nces <- function(places, nces_ref, max_dist_m = 300, min_name_si
 
   places <- dplyr::bind_rows(
     as_places(df),
-    as_places(if (file.exists(geo_path)) readRDS(geo_path) else NULL)
+    as_places(.read_cache_table(geo_path))
   )
   if (nrow(places) == 0) return(match_places_to_nces(places, NULL))
 
