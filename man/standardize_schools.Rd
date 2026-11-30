@@ -21,7 +21,7 @@ standardize_schools(
   elementary_only_reference = TRUE,
   include_prek_only_reference = FALSE,
   use_nces = TRUE,
-  nces_cache_dir = file.path(state_geo_dir, "nces"),
+  nces_cache_dir = file.path(dirname(kinder_dir), "nces"),
   api_log_dir = file.path(dirname(dirname(state_dir)), "api_logs"),
   places_qps = 8
 )
@@ -95,8 +95,12 @@ remaining places to the paid Google Places API.  See
 falls back to Google for every school.  NCES data is pulled from the year
 before the first year of vaccination data onward.}
 
-\item{nces_cache_dir}{Directory for the cached NCES reference file
-(defaults to an \code{nces} folder inside \code{state_geo_dir}).}
+\item{nces_cache_dir}{Directory holding the NCES directories downloaded in
+step 1 by \code{\link{download_agnostic_data}} (see
+\code{\link{download_nces_directories}}).  Defaults to the \code{nces}
+folder next to \code{kinder_dir}, which is \code{setup_paths()$nces_dir}.
+If the files are missing or don't reach back far enough, they are
+downloaded here.}
 
 \item{api_log_dir}{Directory for the Google API call logs written at the
 end of the run (see \code{\link{write_api_log}}), even if the run errors.
@@ -112,7 +116,23 @@ second (default \code{8}); see \code{\link{run_school_status_with_cache}}.}
 The final cleaned \code{data.frame} (invisibly).  The same object is
   also written to \code{temp_data_dir} as
   \code{kinder_vaccination_clean_02.csv} and
-  \code{kinder_vaccination_clean_02.rds}.
+  \code{kinder_vaccination_clean_02.rds}.  Besides the matched school's
+  reference columns (\code{city}, \code{addr_clean}, \code{lat},
+  \code{lon}, ...), each row keeps two identity columns:
+  \describe{
+    \item{\code{city_vacc}}{The town reported on the vaccination record
+      itself (\code{NA} if the state's file has no \code{city} column).
+      \code{city} is the matched school's town, so the two can be compared
+      to catch matches to a same-name school elsewhere.}
+    \item{\code{nces_id}, \code{nces_source}}{The NCES school ID
+      (\code{ncessch} for public schools, \code{ppin} for private) and
+      its source (\code{"nces_ccd"} or \code{"nces_pss"}) when the matched
+      school was linked to NCES during the status lookup; \code{NA}
+      otherwise, including when \code{use_nces = FALSE}.}
+    \item{\code{nces_k_enrollment}}{The NCES kindergarten count for the
+      school and year (see \code{\link{attach_enrollment}}); \code{NA}
+      when there is none, and not added when \code{use_nces = FALSE}.}
+  }
 }
 \description{
 Orchestrates all steps of school name standardization for a given state:
