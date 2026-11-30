@@ -204,16 +204,23 @@ load_nces_reference <- function(state_abbr, cache_dir, first_year = 2015,
 # the forms the state files use ("2015-2016", "ca_2013-2014", "md_15_16"), and
 # NCES years are labelled by their fall year, so "2015-2016" gives 2014.
 .nces_first_year <- function(year_source, fallback = 2015L) {
-  x <- as.character(year_source)
-  four_digit <- stringr::str_extract(x, "(?<![0-9])(19|20)[0-9]{2}(?![0-9])")
-  two_digit  <- stringr::str_match(x, "(?<![0-9])([0-9]{2})[-_/][0-9]{2}(?![0-9])")[, 2]
-  start <- dplyr::coalesce(as.integer(four_digit), 2000L + as.integer(two_digit))
+  start <- .school_year_start(year_source)
   if (all(is.na(start))) {
     warning("Could not read a year from year_source; pulling NCES data from ",
             fallback, ".", call. = FALSE)
     return(fallback)
   }
   min(start, na.rm = TRUE) - 1L
+}
+
+# Internal: the fall year of each school year in year_source (the year NCES
+# labels it with), NA where none can be read. "2015-2016", "ca_2015-2016" and
+# "md_15_16" all give 2015.
+.school_year_start <- function(year_source) {
+  x <- as.character(year_source)
+  four_digit <- stringr::str_extract(x, "(?<![0-9])(19|20)[0-9]{2}(?![0-9])")
+  two_digit  <- stringr::str_match(x, "(?<![0-9])([0-9]{2})[-_/][0-9]{2}(?![0-9])")[, 2]
+  dplyr::coalesce(as.integer(four_digit), 2000L + as.integer(two_digit))
 }
 
 

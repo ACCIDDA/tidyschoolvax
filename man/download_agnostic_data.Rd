@@ -37,8 +37,9 @@ Invisibly returns a list with three elements:
     \item{greatschools_dat}{Data frame of GreatSchools school listings.}
     \item{vaxview_dat}{Data frame of combined CDC VaxView vaccination data.}
     \item{nces_dat}{List of the NCES \code{ccd} and \code{pss}
-      directories, or \code{NULL} when \code{nces_dir} is \code{NULL} or
-      the download failed.}
+      directories and \code{k_enrollment} (CCD kindergarten counts), or
+      \code{NULL} when \code{nces_dir} is \code{NULL} or the directory
+      download failed.}
   }
 }
 \description{
@@ -47,8 +48,10 @@ identical logic for all states, parameterized by state:
 \itemize{
   \item GreatSchools.org school listings
   \item CDC VaxView vaccination coverage data (child, school, teen)
-  \item NCES public (CCD) and private (PSS) school directories, when
-    \code{nces_dir} is given (see \code{\link{download_nces_directories}})
+  \item NCES public (CCD) and private (PSS) school directories, and CCD
+    kindergarten enrollment, when \code{nces_dir} is given (see
+    \code{\link{download_nces_directories}} and
+    \code{\link{download_nces_k_enrollment}})
 }
 }
 \details{
@@ -60,8 +63,9 @@ The function saves the following files:
   \item \code{<vaxview_dir>/SchoolVaxView.csv}
   \item \code{<vaxview_dir>/TeenVaxView.csv}
   \item \code{<vaxview_dir>/vax_view.parquet}
-  \item \code{<nces_dir>/nces_ccd_directory_<state>.rds} and
-    \code{nces_pss_directory_<state>.rds}
+  \item \code{<nces_dir>/nces_ccd_directory_<state>.rds},
+    \code{nces_pss_directory_<state>.rds} and
+    \code{nces_ccd_k_enrollment_<state>.rds}
 }
 }
 \examples{
