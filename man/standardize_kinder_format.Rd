@@ -9,8 +9,8 @@ standardize_kinder_format(
   cnty_id_col = NULL,
   school_id_col,
   year_col,
-  enrollment_col,
-  current_col,
+  enrollment_col = NULL,
+  current_col = NULL,
   med_exempt_col,
   rel_exempt_col,
   delayed_col = NULL,
@@ -28,7 +28,11 @@ standardize_kinder_format(
   business_status_col = NULL,
   lat_col = NULL,
   lon_col = NULL,
-  total_exempt_col = NULL
+  total_exempt_col = NULL,
+  denominator = c("state", "nces", "state_then_nces"),
+  nces_enrollment_col = "nces_k_enrollment",
+  rate_col = NULL,
+  exempt_rate_col = NULL
 )
 }
 \arguments{
@@ -87,9 +91,43 @@ When supplied, the output gains a \code{total_exempt} column, and records
 with a non-missing \code{total_exempt} are kept by
 \code{\link{run_final_formatting}} even if \code{med_exempt} /
 \code{rel_exempt} are \code{NA}.}
+
+\item{denominator}{Where \code{enrollment} comes from:
+\describe{
+  \item{\code{"state"}}{(default) the state's own count in
+    \code{enrollment_col}, as before.}
+  \item{\code{"nces"}}{the NCES kindergarten count in
+    \code{nces_enrollment_col}, for states that report no counts.
+    \code{enrollment_col} is not needed.  NCES counts are only as good
+    as the step 2 link to an NCES school: check that links are right
+    before relying on this.}
+  \item{\code{"state_then_nces"}}{the state's count, and the NCES count
+    where the state's is missing (for example suppressed).}
+}}
+
+\item{nces_enrollment_col}{Column of NCES kindergarten counts, added in
+step 2 by \code{\link{attach_enrollment}}.  Needed for
+\code{denominator = "nces"} or \code{"state_then_nces"}; whenever the
+column is present it is also kept in the output as
+\code{nces_k_enrollment}, so later checks can compare it with the state
+count.}
+
+\item{rate_col}{Column of vaccination coverage as a proportion (0-1), for
+states that report rates instead of counts.  \code{current} is then
+\code{round(enrollment * rate)}, using the enrollment chosen by
+\code{denominator}.  Give either \code{current_col} or \code{rate_col},
+not both.  Values above 1 are an error: convert percentages first.}
+
+\item{exempt_rate_col}{Column of the combined exemption rate as a
+proportion (0-1); \code{total_exempt} is then
+\code{round(enrollment * rate)}.  Give either \code{total_exempt_col} or
+\code{exempt_rate_col}, not both.}
 }
 \value{
-A \code{data.table} with canonical column names.
+A \code{data.table} with canonical column names, plus
+  \code{enrollment_source}: \code{"state"} or \code{"nces_ccd"} for each
+  row's \code{enrollment} (\code{NA} where there is none), and
+  \code{nces_k_enrollment} when \code{nces_enrollment_col} is in \code{df}.
 }
 \description{
 Renames and type-coerces columns from a raw state data frame to the
