@@ -388,6 +388,18 @@ match_places_to_nces <- function(places, nces_ref, max_dist_m = 300, min_name_si
   )
   if (nrow(places) == 0) return(match_places_to_nces(places, NULL))
 
+  # A place_id recorded at far-apart locations was attached to some school
+  # whose own coordinates are elsewhere (see .ambiguous_place_ids()). Linking
+  # it would hand that school another school's NCES ID and status, so it is
+  # left unlinked and falls back to the usual Google lookup.
+  ambiguous <- .ambiguous_place_ids(places$place_id, places$lat, places$lon)
+  if (length(ambiguous) > 0) {
+    message(sprintf(
+      "NCES status: %d place_id(s) skipped because they are recorded at locations more than 1 km apart (e.g. %s).",
+      length(ambiguous), ambiguous[1]))
+    places <- places[!places$place_id %in% ambiguous, , drop = FALSE]
+  }
+
   match_places_to_nces(places, nces_ref) %>%
     dplyr::filter(!is.na(business_status))
 }
