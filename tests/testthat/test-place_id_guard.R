@@ -47,6 +47,16 @@ test_that("a cached place_id isn't copied onto a school somewhere else", {
   expect_equal(out$lat[3], plymouth[["lat"]])
 })
 
+test_that("a school without coordinates keeps the cached location but not an ambiguous place_id", {
+  path <- file.path(withr::local_tempdir(), "geocoded_cache.rds")
+  saveRDS(cold_spring_cache(), path)
+  # Plymouth's own cache row: right coordinates, Belchertown's place_id (pB).
+  no_coords <- tibble::tibble(school_name = "cold spring school", county_std = "plymouth")
+  out <- load_and_merge_cache(no_coords, path)
+  expect_true(is.na(out$place_id))
+  expect_equal(c(out$lat, out$lon), unname(plymouth))
+})
+
 test_that("a consistent cached place far from the school's own coordinates isn't copied", {
   path <- file.path(withr::local_tempdir(), "geocoded_cache.rds")
   saveRDS(cold_spring_cache(), path)
@@ -61,7 +71,7 @@ test_that("a consistent cached place far from the school's own coordinates isn't
   expect_equal(load_and_merge_cache(far, path, max_dist_m = 2e5)$place_id, "pO")
 })
 
-test_that("an ambiguous place_id isn't linked to an NCES school", {
+test_that("NCES links follow each school's own location, not every cached one", {
   geo_dir <- withr::local_tempdir()
   saveRDS(cold_spring_cache(), file.path(geo_dir, "geocoded_cache.rds"))
   nces_ref <- tibble::tibble(
@@ -72,13 +82,47 @@ test_that("an ambiguous place_id isn't linked to an NCES school", {
     lon = c(belchertown[["lon"]], plymouth[["lon"]]),
     last_seen = 2024L, business_status = "OPERATIONAL"
   )
-  # Plymouth's school carrying Belchertown's place_id, and one with its own.
-  df <- tibble::tibble(place_id = c("pB", "pP"),
-                       lat = plymouth[["lat"]], lon = plymouth[["lon"]],
-                       school_name = c("Cold Spring Elementary School", "Cold Spring Elementary School"))
+  link <- function(df) suppressMessages(.nces_status_for_place_ids(unique(df$place_id), df, geo_dir, nces_ref))
 
-  expect_message(out <- .nces_status_for_place_ids(c("pB", "pP"), df, geo_dir, nces_ref),
+  # Belchertown's school keeps its link even though the cache also has pB at Plymouth.
+  bel <- tibble::tibble(place_id = "pB", lat = belchertown[["lat"]], lon = belchertown[["lon"]],
+                        school_name = "Cold Spring School")
+  expect_equal(link(bel)$nces_id, "BEL")
+
+  # A Plymouth school still carrying pB links by its own location: Plymouth's school.
+  ply <- tibble::tibble(place_id = "pB", lat = plymouth[["lat"]], lon = plymouth[["lon"]],
+                        school_name = "Cold Spring Elementary School")
+  expect_equal(link(ply)$nces_id, "PLY")
+
+  # Both in one run, sharing pB at two places: neither is linked.
+  both <- dplyr::bind_rows(bel, ply)
+  expect_message(out <- .nces_status_for_place_ids("pB", both, geo_dir, nces_ref),
                  "1 place_id\\(s\\) skipped")
-  expect_equal(out$place_id, "pP")
-  expect_equal(out$nces_id, "PLY")
+  expect_equal(nrow(out), 0)
+
+  # A place_id the caller has no coordinates for still uses the cache (pP: Plymouth).
+  only_id <- tibble::tibble(place_id = "pP", school_name = "Cold Spring Elementary School")
+  expect_equal(link(only_id)$nces_id, "PLY")
+})
+
+test_that("cached names for a school's own place still count toward its NCES link", {
+  geo_dir <- withr::local_tempdir()
+  # Two sources name the place the way NCES does; the vaccination record doesn't.
+  saveRDS(tibble::tibble(
+    school_name = c("Cold Spring Elementary School", "Cold Spring Elementary School Plymouth"),
+    county_std = "plymouth", place_id = "pQ",
+    lat = plymouth[["lat"]] + c(0, 0.0005), lon = plymouth[["lon"]]
+  ), file.path(geo_dir, "geocoded_cache.rds"))
+  nces_ref <- tibble::tibble(
+    nces_id = "PLY", nces_source = "nces_ccd",
+    nces_name = "Cold Spring Elementary School", nces_names = "Cold Spring Elementary School",
+    lat = plymouth[["lat"]], lon = plymouth[["lon"]],
+    last_seen = 2024L, business_status = "OPERATIONAL"
+  )
+  df <- tibble::tibble(place_id = "pQ", lat = plymouth[["lat"]], lon = plymouth[["lon"]],
+                       school_name = "Plymouth Annex")
+  link <- function(d) suppressMessages(.nces_status_for_place_ids(unique(d$place_id), d, geo_dir, nces_ref))
+  expect_equal(link(df)$nces_id, "PLY")
+  # Without the cached names the record's own name doesn't match.
+  expect_equal(nrow(link(dplyr::mutate(df, place_id = "pNew"))), 0)
 })

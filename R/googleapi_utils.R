@@ -255,7 +255,6 @@ load_and_merge_cache <- function(unique_schools, save_path, max_dist_m = 1000) {
     cache_subset <- cache %>%
       dplyr::select(dplyr::all_of(key_cols_1b), dplyr::any_of(available_cache_cols))
     names(cache_subset)[-seq_len(n_key)] <- names(available_cache_cols)
-    if ("place_id" %in% names(cache)) cache_subset$place_id_1b <- as.character(cache$place_id)
 
     result <- result %>%
       dplyr::left_join(cache_subset, by = key_cols_1b) %>%
@@ -267,17 +266,17 @@ load_and_merge_cache <- function(unique_schools, save_path, max_dist_m = 1000) {
                       as.numeric)
       )
     
-    # Same rule as for place_id: a cached row describing a place somewhere
-    # else (or an ambiguous place_id) is not copied onto this school.
+    # A cached row describing a place far from this school's own coordinates
+    # is not copied onto it. An ambiguous place_id is NOT a reason to skip
+    # the row's coordinates and address: what goes wrong in such rows is the
+    # place_id (rejected in step 1a), and without the cached coordinates a
+    # school with none of its own falls back to a name-only geocode, which
+    # can land on a same-named school far away (MA: "Center", Longmeadow).
     if (all(c("lat_cache", "lon_cache") %in% names(result))) {
       far_1b <- !is.na(result$lat) & !is.na(result$lon) &
         !is.na(result$lat_cache) & !is.na(result$lon_cache) &
         .haversine_m(result$lat, result$lon, result$lat_cache, result$lon_cache) > max_dist_m
-      bad_1b <- if ("place_id_1b" %in% names(result)) {
-        result$place_id_1b %in% .ambiguous_place_ids(cache_raw$place_id, cache_raw$lat,
-                                                     cache_raw$lon, max_spread_m = max_dist_m)
-      } else FALSE
-      result$needs_cache_data <- result$needs_cache_data & !(far_1b | bad_1b)
+      result$needs_cache_data <- result$needs_cache_data & !far_1b
     }
 
     fill_pairs <- list(
@@ -332,7 +331,7 @@ load_and_merge_cache <- function(unique_schools, save_path, max_dist_m = 1000) {
         )
       ) %>%
       dplyr::select(-needs_cache_data, -got_data_from_cache,
-                    -dplyr::any_of(c(names(available_cache_cols), "place_id_1b")))
+                    -dplyr::any_of(names(available_cache_cols)))
   } else {
     result <- result %>% dplyr::select(-needs_cache_data)
   }
