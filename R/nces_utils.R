@@ -382,11 +382,34 @@ match_places_to_nces <- function(places, nces_ref, max_dist_m = 300, min_name_si
       dplyr::select(place_id, lat, lon, name)
   }
 
-  places <- dplyr::bind_rows(
-    as_places(df),
-    as_places(if (file.exists(geo_path)) readRDS(geo_path) else NULL)
-  )
+  # The schools' own locations decide. A cache row can pair a place_id with
+  # some other school's coordinates (see load_and_merge_cache()); for a
+  # place_id the caller has, cached rows are kept only when they are near the
+  # caller's own location for it, so they still add their names (DOE,
+  # GreatSchools, Google) without one misplaced row changing, or blocking,
+  # the link of the school that really is at that place.
+  own <- as_places(df)
+  cached <- as_places(if (file.exists(geo_path)) readRDS(geo_path) else NULL)
+  if (!is.null(own) && !is.null(cached) && nrow(cached) > 0) {
+    anchor <- own[!duplicated(own$place_id), c("place_id", "lat", "lon")]
+    i <- match(cached$place_id, anchor$place_id)
+    far <- !is.na(i) &
+      .haversine_m(cached$lat, cached$lon, anchor$lat[i], anchor$lon[i]) > 1000
+    cached <- cached[!(far %in% TRUE), , drop = FALSE]
+  }
+  places <- dplyr::bind_rows(own, cached)
   if (nrow(places) == 0) return(match_places_to_nces(places, NULL))
+
+  # A place_id that schools in this run carry at far-apart locations can't
+  # be linked to one NCES school without handing the others its ID and
+  # status, so it is left unlinked and falls back to the usual Google lookup.
+  ambiguous <- .ambiguous_place_ids(places$place_id, places$lat, places$lon)
+  if (length(ambiguous) > 0) {
+    message(sprintf(
+      "NCES status: %d place_id(s) skipped because schools carry them at locations more than 1 km apart (e.g. %s).",
+      length(ambiguous), ambiguous[1]))
+    places <- places[!places$place_id %in% ambiguous, , drop = FALSE]
+  }
 
   match_places_to_nces(places, nces_ref) %>%
     dplyr::filter(!is.na(business_status))
