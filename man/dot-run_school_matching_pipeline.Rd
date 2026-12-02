@@ -21,7 +21,9 @@
   parallel_cache = TRUE,
   api_qps = 50,
   nces_ref = NULL,
-  places_qps = 8
+  places_qps = 8,
+  town_check = TRUE,
+  town_max_dist_m = 2000
 )
 }
 \arguments{
@@ -39,6 +41,8 @@ source data frames (\code{other_dat} may be \code{NULL}).}
 
 \item{nces_ref}{Optional NCES reference (\code{\link{load_nces_reference}})
 used for school status and names before falling back to Google Places.}
+
+\item{town_check, town_max_dist_m}{See \code{\link{standardize_schools}}.}
 }
 \value{
 The final long-form data frame (invisibly), also written to

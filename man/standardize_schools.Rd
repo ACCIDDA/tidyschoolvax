@@ -23,7 +23,9 @@ standardize_schools(
   use_nces = TRUE,
   nces_cache_dir = file.path(state_geo_dir, "nces"),
   api_log_dir = file.path(dirname(dirname(state_dir)), "api_logs"),
-  places_qps = 8
+  places_qps = 8,
+  town_check = TRUE,
+  town_max_dist_m = 2000
 )
 }
 \arguments{
@@ -107,12 +109,39 @@ writing the log.}
 
 \item{places_qps}{Positive numeric. Maximum Google Places requests per
 second (default \code{8}); see \code{\link{run_school_status_with_cache}}.}
+
+\item{town_check}{Logical (default \code{TRUE}). When the vaccination
+records report a town (a \code{city} or \code{city_kinder} column), keep
+same-named schools in different towns apart, try a town-level name match
+before the county-level ones, and reject any match whose school lies more
+than \code{town_max_dist_m} outside the record's town (Census county
+subdivisions and places, downloaded once per state into
+\code{state_geo_dir}). Rejected records stay unmatched and are listed in
+\code{town_check_rejected.csv}. A town that isn't a Census town (for
+example a city neighbourhood) is not checked. No effect when records
+have no town.}
+
+\item{town_max_dist_m}{Metres a matched school may lie outside the
+record's town (default 2000).}
 }
 \value{
 The final cleaned \code{data.frame} (invisibly).  The same object is
   also written to \code{temp_data_dir} as
   \code{kinder_vaccination_clean_02.csv} and
-  \code{kinder_vaccination_clean_02.rds}.
+  \code{kinder_vaccination_clean_02.rds}.  Besides the matched school's
+  reference columns (\code{city}, \code{addr_clean}, \code{lat},
+  \code{lon}, ...), each row keeps two identity columns:
+  \describe{
+    \item{\code{city_vacc}}{The town reported on the vaccination record
+      itself (\code{NA} if the state's file has no \code{city} column).
+      \code{city} is the matched school's town, so the two can be compared
+      to catch matches to a same-name school elsewhere.}
+    \item{\code{nces_id}, \code{nces_source}}{The NCES school ID
+      (\code{ncessch} for public schools, \code{ppin} for private) and
+      its source (\code{"nces_ccd"} or \code{"nces_pss"}) when the matched
+      school was linked to NCES during the status lookup; \code{NA}
+      otherwise, including when \code{use_nces = FALSE}.}
+  }
 }
 \description{
 Orchestrates all steps of school name standardization for a given state:
