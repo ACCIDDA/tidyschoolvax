@@ -302,6 +302,19 @@ dplyr::left_join(
 #     counts; check step 2's NCES links first), or "state_then_nces" (state
 #     counts, with NCES filling the gaps). The output records the source of
 #     each row in `enrollment_source`.
+#
+# Enrollment fixes: step 4 flags enrollment outliers (deviation >100% from a
+# school's mean; >=10x its median) and shows the NCES count beside each one.
+# Where the state's count is wrong, list the fix here and pass it as
+# `enrollment_overrides`: school_id and year as step 4 shows them, and the
+# count to use, or "nces" for the NCES count. Overridden rows get
+# enrollment_source = "manual", and rate-based counts are recomputed from the
+# fixed enrollment.
+# enrollment_overrides <- data.frame(
+#   school_id  = c(1234, 5678),
+#   year       = c(2017, 2022),
+#   enrollment = c("46", "nces")
+# )
 
 # GENERIC — ensure required exemption columns exist even when the state does
 # not report them.
@@ -326,6 +339,7 @@ kinder_dat <- standardize_kinder_format(
   # rate_col          = "rate",              # CUSTOMIZE: instead of current_col, if the state reports rates
   # exempt_rate_col   = "exempt_rate",       # CUSTOMIZE: instead of total_exempt_col, if exemptions are rates
   # denominator       = "state",             # or "nces" / "state_then_nces"
+  # enrollment_overrides = enrollment_overrides,  # see "Enrollment fixes" above
   school_name_col     = "school_name_orig",
   county_name_col     = "county_std",
   vaccine_type_col    = "category",          # CUSTOMIZE if column name differs

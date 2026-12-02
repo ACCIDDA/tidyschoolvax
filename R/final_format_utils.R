@@ -77,11 +77,22 @@
 #'   proportion (0-1); \code{total_exempt} is then
 #'   \code{round(enrollment * rate)}.  Give either \code{total_exempt_col} or
 #'   \code{exempt_rate_col}, not both.
+#' @param enrollment_overrides Optional per-school fixes for enrollment counts,
+#'   for example ones flagged by the step 4 enrollment checks.  A data frame
+#'   with columns \code{school_id}, \code{year} and \code{enrollment}, keyed
+#'   the way step 4 reports them: \code{school_id} as in the output, and
+#'   \code{year} as a year or a school year (\code{2017} or
+#'   \code{"2017-2018"} both mean 2017-18).  \code{enrollment} is the count to
+#'   use, or \code{"nces"} to use that row's NCES count.  An override applies
+#'   to every row of that school and year (all vaccine types), is applied
+#'   before rates are turned into counts, and sets \code{enrollment_source} to
+#'   \code{"manual"}.  Overrides that match no row give a warning.
 #'
 #' @return A \code{data.table} with canonical column names, plus
-#'   \code{enrollment_source}: \code{"state"} or \code{"nces_ccd"} for each
-#'   row's \code{enrollment} (\code{NA} where there is none), and
-#'   \code{nces_k_enrollment} when \code{nces_enrollment_col} is in \code{df}.
+#'   \code{enrollment_source}: \code{"state"}, \code{"nces_ccd"} or
+#'   \code{"manual"} for each row's \code{enrollment} (\code{NA} where there
+#'   is none), and \code{nces_k_enrollment} when \code{nces_enrollment_col}
+#'   is in \code{df}.
 #'
 #' @importFrom data.table data.table setcolorder
 #' @export
@@ -113,7 +124,8 @@ standardize_kinder_format <- function(
     denominator      = c("state", "nces", "state_then_nces"),
     nces_enrollment_col = "nces_k_enrollment",
     rate_col         = NULL,
-    exempt_rate_col  = NULL
+    exempt_rate_col  = NULL,
+    enrollment_overrides = NULL
 ) {
   denominator <- match.arg(denominator)
   use_state <- denominator %in% c("state", "state_then_nces")
@@ -204,6 +216,17 @@ standardize_kinder_format <- function(
     TRUE                                     ~ "nces_ccd"
   )
 
+  school_id <- to_id(df[[school_id_col]])
+  year      <- to_year(df[[year_col]])
+  if (!is.null(enrollment_overrides)) {
+    ov <- .apply_enrollment_overrides(
+      enrollment_overrides, school_id, year, enrollment, enrollment_source,
+      nces_enr = if (has_nces) nces_enr else NULL, to_int = to_int, to_year = to_year
+    )
+    enrollment        <- ov$enrollment
+    enrollment_source <- ov$enrollment_source
+  }
+
   current <- if (!is.null(rate_col)) {
     as.integer(round(enrollment * to_rate(rate_col)))
   } else {
@@ -211,8 +234,8 @@ standardize_kinder_format <- function(
   }
 
   cleaned_data <- data.table::data.table(
-    school_id  = to_id(df[[school_id_col]]),
-    year       = to_year(df[[year_col]]),
+    school_id  = school_id,
+    year       = year,
     enrollment = enrollment,
     current    = current,
     med_exempt = to_int(df[[med_exempt_col]]),
@@ -276,6 +299,81 @@ standardize_kinder_format <- function(
   cleaned_data
 }
 
+
+
+#' Apply per-school enrollment overrides
+#'
+#' Used by \code{\link{standardize_kinder_format}}; see its
+#' \code{enrollment_overrides} argument.
+#'
+#' @param overrides Data frame with \code{school_id}, \code{year},
+#'   \code{enrollment} (a count, or \code{"nces"}).
+#' @param school_id,year Output ids and years of every row.
+#' @param enrollment,enrollment_source Current values for every row.
+#' @param nces_enr NCES counts for every row, or \code{NULL} if none.
+#' @param to_int,to_year The converters used for the rest of the data, so
+#'   overrides are read the same way.
+#' @return A list with the updated \code{enrollment} and
+#'   \code{enrollment_source}.
+#' @keywords internal
+#' @noRd
+.apply_enrollment_overrides <- function(overrides, school_id, year, enrollment,
+                                        enrollment_source, nces_enr, to_int, to_year) {
+  need <- c("school_id", "year", "enrollment")
+  if (!is.data.frame(overrides) || !all(need %in% names(overrides))) {
+    stop("enrollment_overrides must be a data frame with columns ",
+         paste(need, collapse = ", "), ".", call. = FALSE)
+  }
+  ov_id   <- suppressWarnings(as.integer(as.character(overrides$school_id)))
+  ov_year <- to_year(overrides$year)
+  ov_val  <- trimws(as.character(overrides$enrollment))
+  use_nces <- !is.na(ov_val) & tolower(ov_val) == "nces"
+  ov_num   <- to_int(ifelse(use_nces, NA_character_, ov_val))
+
+  bad <- is.na(ov_id) | is.na(ov_year) | (!use_nces & (is.na(ov_num) | ov_num < 0))
+  if (any(bad)) {
+    stop("enrollment_overrides rows ", paste(which(bad), collapse = ", "),
+         " need a school_id, a year, and an enrollment that is a count or \"nces\".",
+         call. = FALSE)
+  }
+  key <- paste(ov_id, ov_year)
+  if (anyDuplicated(key)) {
+    stop("enrollment_overrides has more than one row for: ",
+         paste(unique(key[duplicated(key)]), collapse = "; "), " (school_id year).",
+         call. = FALSE)
+  }
+  if (any(use_nces) && is.null(nces_enr)) {
+    stop("enrollment_overrides asks for \"nces\" but there is no NCES column ",
+         "(added in step 2 by attach_enrollment()).", call. = FALSE)
+  }
+
+  row_key <- paste(school_id, year)
+  hit <- match(row_key, key)
+  rows <- which(!is.na(hit))
+  unused <- setdiff(seq_along(key), hit)
+  if (length(unused)) {
+    warning("enrollment_overrides matched no rows for: ",
+            paste(key[unused], collapse = "; "), " (school_id year).", call. = FALSE)
+  }
+  if (!length(rows)) {
+    return(list(enrollment = enrollment, enrollment_source = enrollment_source))
+  }
+
+  new_val <- ov_num[hit[rows]]
+  from_nces <- use_nces[hit[rows]]
+  new_val[from_nces] <- nces_enr[rows][from_nces]
+  no_nces <- from_nces & is.na(new_val)
+  if (any(no_nces)) {
+    stop("enrollment_overrides asks for \"nces\" but there is no NCES count for: ",
+         paste(unique(row_key[rows][no_nces]), collapse = "; "), " (school_id year).",
+         call. = FALSE)
+  }
+  enrollment[rows] <- new_val
+  enrollment_source[rows] <- "manual"
+  message("Enrollment overrides: ", length(unique(hit[rows])), " school-year(s), ",
+          length(rows), " row(s) set; enrollment_source = \"manual\".")
+  list(enrollment = enrollment, enrollment_source = enrollment_source)
+}
 
 # ------------------------------------------------------------------------------
 # DQA: AUTOMATIC CORRECTIONS
@@ -780,7 +878,17 @@ dqa_check_over_coverage <- function(df, state_dir = NULL, state = "state") {
 #' @param state State abbreviation.
 #' @param threshold Fractional deviation threshold (default \code{0.5} = 50\%).
 #'
-#' @return A list with components \code{data} (unchanged) and \code{n_flagged}.
+#' @details When the data has \code{nces_k_enrollment} (see
+#'   \code{\link{attach_enrollment}}), flagged rows also show it, with
+#'   \code{enrollment_to_nces} (enrollment divided by the NCES count, for rows
+#'   whose enrollment is not itself the NCES count).  A ratio near 1 suggests
+#'   the change across years is real; far from 1, the state's count may be
+#'   wrong.  Nothing is changed: fix counts with the
+#'   \code{enrollment_overrides} argument of
+#'   \code{\link{standardize_kinder_format}}.
+#'
+#' @return A list with components \code{data} (unchanged), \code{n_flagged}
+#'   and \code{flagged} (the flagged rows).
 #'
 #' @importFrom dplyr group_by mutate if_else ungroup filter arrange desc select all_of any_of left_join distinct
 #' @importFrom readr write_csv
@@ -811,17 +919,20 @@ dqa_check_enrollment_deviation <- function(df,
       )
     ) %>%
     dplyr::ungroup() %>%
-    dplyr::filter(!is.na(pct_diff_from_mean) & abs(pct_diff_from_mean) > threshold)
+    dplyr::filter(!is.na(pct_diff_from_mean) & abs(pct_diff_from_mean) > threshold) %>%
+    .add_nces_comparison()
   
   if (nrow(enrollment_deviation) > 0) {
     warning(
       "Found ", nrow(enrollment_deviation),
       " rows with enrollment differing >", threshold * 100,
-      "% from that school's mean across years."
+      "% from that school's mean across years.",
+      .count_by_source(enrollment_deviation)
     )
     
     preview_cols <- c("school_id", "cnty_id", info_cols, "year",
-                      "enrollment", "mean_enrollment", "pct_diff_from_mean")
+                      "enrollment", "mean_enrollment", "pct_diff_from_mean",
+                      .nces_comparison_cols())
     preview_cols <- intersect(preview_cols, names(enrollment_deviation))
     
     print(
@@ -857,7 +968,7 @@ dqa_check_enrollment_deviation <- function(df,
     message("No enrollment deviations >", threshold * 100, "% from school mean found.")
   }
   
-  list(data = df, n_flagged = nrow(enrollment_deviation))
+  list(data = df, n_flagged = nrow(enrollment_deviation), flagged = enrollment_deviation)
 }
 
 
@@ -966,7 +1077,12 @@ dqa_check_current_deviation <- function(df,
 #' @param state State abbreviation.
 #' @param threshold Multiplier threshold (default \code{10}).
 #'
-#' @return A list with components \code{data} (unchanged) and \code{n_flagged}.
+#' @details As in \code{\link{dqa_check_enrollment_deviation}}, flagged rows
+#'   show \code{nces_k_enrollment} and \code{enrollment_to_nces} when the data
+#'   has NCES counts.
+#'
+#' @return A list with components \code{data} (unchanged), \code{n_flagged}
+#'   and \code{flagged} (the flagged rows).
 #'
 #' @importFrom dplyr group_by summarise left_join filter mutate case_when arrange desc select all_of ungroup
 #' @importFrom stats median
@@ -1011,20 +1127,23 @@ dqa_check_extreme_outliers <- function(df,
         enrollment >= threshold * median_enroll ~ "high",
         enrollment <= median_enroll / threshold ~ "low"
       )
-    )
+    ) %>%
+    .add_nces_comparison()
   
   if (nrow(outliers) > 0) {
     warning(
       "Found ", nrow(outliers),
       " rows with extreme enrollment values (\u2265",
       threshold, "x or \u22641/", threshold,
-      "x that school's median across years)."
+      "x that school's median across years).",
+      .count_by_source(outliers)
     )
     
     info_cols <- intersect(c("school_name", "county_name"), names(outliers))
     
     preview_cols <- c("school_id", "cnty_id", info_cols, "year",
-                      "enrollment", "median_enroll", "ratio_to_median", "outlier_type")
+                      "enrollment", "median_enroll", "ratio_to_median", "outlier_type",
+                      .nces_comparison_cols())
     preview_cols <- intersect(preview_cols, names(outliers))
     
     print(
@@ -1050,9 +1169,89 @@ dqa_check_extreme_outliers <- function(df,
     )
   }
   
-  list(data = df, n_flagged = nrow(outliers))
+  list(data = df, n_flagged = nrow(outliers), flagged = outliers)
 }
 
+
+
+#' Add the NCES count beside flagged enrollment rows
+#'
+#' Adds \code{enrollment_to_nces} (enrollment / \code{nces_k_enrollment}) when
+#' the data has NCES counts.  Rows whose enrollment is the NCES count
+#' (\code{enrollment_source == "nces_ccd"}) get \code{NA}: comparing a count
+#' with itself says nothing.
+#' @param df Flagged rows.
+#' @return \code{df}, with \code{enrollment_to_nces} when possible.
+#' @keywords internal
+#' @noRd
+.add_nces_comparison <- function(df) {
+  if (!"nces_k_enrollment" %in% names(df)) return(df)
+  own <- if ("enrollment_source" %in% names(df)) {
+    is.na(df$enrollment_source) | df$enrollment_source != "nces_ccd"
+  } else {
+    rep(TRUE, nrow(df))
+  }
+  nces <- as.numeric(df$nces_k_enrollment)
+  df$enrollment_to_nces <- ifelse(own & !is.na(nces) & nces > 0,
+                                  round(df$enrollment / nces, 2), NA_real_)
+  df
+}
+
+#' Columns to show beside flagged enrollment rows
+#' @keywords internal
+#' @noRd
+.nces_comparison_cols <- function() {
+  c("enrollment_source", "nces_k_enrollment", "enrollment_to_nces")
+}
+
+#' " (by enrollment source: state 10, nces_ccd 2)", or "" without the column
+#' @keywords internal
+#' @noRd
+.count_by_source <- function(df) {
+  if (!"enrollment_source" %in% names(df) || nrow(df) == 0L) return("")
+  src <- ifelse(is.na(df$enrollment_source), "none", df$enrollment_source)
+  tab <- table(src)
+  paste0(" (by enrollment source: ",
+         paste(names(tab), as.integer(tab), collapse = ", "), ")")
+}
+
+#' Enrollment by source and year
+#'
+#' @description
+#' Tabulates where each school-year's \code{enrollment} came from (the
+#' \code{enrollment_source} column set by
+#' \code{\link{standardize_kinder_format}}): rows, schools, total enrollment,
+#' and each source's share of the year's enrollment.  Written by
+#' \code{\link{run_final_formatting}} as
+#' \code{cleaned_data_enrollment_sources}.
+#'
+#' @param cleaned_data Cleaned data with \code{year}, \code{enrollment} and
+#'   \code{enrollment_source} (and \code{vaccine_type}, if present, to keep
+#'   series apart).
+#' @return A data frame with one row per (vaccine type,) year and source, or
+#'   \code{NULL} when there is no \code{enrollment_source} column (data from
+#'   before it was added).
+#'
+#' @importFrom dplyr group_by summarise mutate ungroup arrange n n_distinct any_of across
+#' @export
+summarise_enrollment_sources <- function(cleaned_data) {
+  if (!"enrollment_source" %in% names(cleaned_data)) return(NULL)
+  grp <- intersect(c("vaccine_type", "year"), names(cleaned_data))
+  cleaned_data %>%
+    dplyr::mutate(enrollment_source = ifelse(is.na(enrollment_source), "none",
+                                             enrollment_source)) %>%
+    dplyr::group_by(dplyr::across(dplyr::all_of(c(grp, "enrollment_source")))) %>%
+    dplyr::summarise(
+      n_rows           = dplyr::n(),
+      n_schools        = dplyr::n_distinct(school_id),
+      enrollment_total = sum(enrollment, na.rm = TRUE),
+      .groups = "drop"
+    ) %>%
+    dplyr::group_by(dplyr::across(dplyr::all_of(grp))) %>%
+    dplyr::mutate(pct_enrollment = round(100 * enrollment_total / sum(enrollment_total), 1)) %>%
+    dplyr::ungroup() %>%
+    dplyr::arrange(dplyr::across(dplyr::all_of(c(grp, "enrollment_source"))))
+}
 
 # ------------------------------------------------------------------------------
 # FINAL FORMATTING HELPERS
@@ -1120,6 +1319,8 @@ format_fix_column_classes <- function(df, warn_on_change = TRUE, warn_on_missing
     med_exempt       = "integer",
     rel_exempt       = "integer",
     total_exempt     = "integer",
+    nces_k_enrollment = "integer",
+    enrollment_source = "character",
     school_name      = "character",
     county_name      = "character",
     school_type      = "character",
@@ -1321,6 +1522,16 @@ print_dqa_summary <- function(dqa_report) {
 #' stacked into \code{cleaned_data_excluded_rows_all_types}, and one
 #' \code{cleaned_data_years_by_school} covers all types.
 #'
+#' \strong{Enrollment sources.} When step 3 recorded where each enrollment
+#' came from (\code{enrollment_source}; see
+#' \code{\link{standardize_kinder_format}}), it is kept in
+#' \code{cleaned_data} with \code{nces_k_enrollment}, and
+#' \code{cleaned_data_enrollment_sources} gives rows, schools and enrollment
+#' by year and source (\code{\link{summarise_enrollment_sources}}). The
+#' enrollment deviation and extreme-outlier checks show the NCES count beside
+#' each flagged row and count the flags by source. Flags are for review only;
+#' fix a count with \code{enrollment_overrides} in step 3.
+#'
 #' \strong{VaxView.} The CDC VaxView observations appended to \code{obs} are
 #' MMR coverage, so by default they are only added to a series whose name
 #' contains \code{"mmr"} when several types are requested. A single type keeps
@@ -1353,11 +1564,12 @@ print_dqa_summary <- function(dqa_report) {
 #'
 #' @return For a single type, a named list with components \code{kinder_dat},
 #'   \code{obs}, \code{locations}, \code{obs_populations},
-#'   \code{excluded_rows} and \code{years_by_school}, returned invisibly. For
+#'   \code{excluded_rows}, \code{years_by_school} and
+#'   \code{enrollment_sources}, returned invisibly. For
 #'   several types (or \code{NULL}), invisibly a list with \code{by_type} (one
 #'   such list per type, named by type), \code{cleaned_data_all_types} (the
-#'   stacked cleaned tables), \code{excluded_rows_all_types} and
-#'   \code{years_by_school}.
+#'   stacked cleaned tables), \code{excluded_rows_all_types},
+#'   \code{years_by_school} and \code{enrollment_sources_all_types}.
 #'
 #' @importFrom dplyr filter mutate group_by ungroup if_any if_all across everything reframe slice_max arrange select bind_rows row_number case_when
 #' @importFrom data.table as.data.table data.table rbindlist setorder
@@ -1462,8 +1674,16 @@ run_final_formatting <- function(state,
   saveRDS(years_all, file.path(clean_data_dir, "cleaned_data_years_by_school.rds"))
   readr::write_csv(years_all, file.path(clean_data_dir, "cleaned_data_years_by_school.csv"))
 
+  sources_all <- summarise_enrollment_sources(cleaned_all)
+  if (!is.null(sources_all)) {
+    saveRDS(sources_all, file.path(clean_data_dir, "cleaned_data_enrollment_sources_all_types.rds"))
+    readr::write_csv(sources_all,
+                     file.path(clean_data_dir, "cleaned_data_enrollment_sources_all_types.csv"))
+  }
+
   invisible(list(by_type = by_type, cleaned_data_all_types = cleaned_all,
-                 excluded_rows_all_types = excluded_all, years_by_school = years_all))
+                 excluded_rows_all_types = excluded_all, years_by_school = years_all,
+                 enrollment_sources_all_types = sources_all))
 }
 
 
@@ -1850,7 +2070,7 @@ summarise_years_by_school <- function(cleaned_data, vaccine_type = NULL) {
     kinder_dat,
     required_cols = c("school_id", "year", "school_name", "county_name",
                       "enrollment", "current", "med_exempt", "rel_exempt"),
-    optional_cols = c("total_exempt",
+    optional_cols = c("total_exempt", "enrollment_source", "nces_k_enrollment",
                       "school_type", "school_level", "excluded_note",
                       "addr_clean", "city", "zip", "state", "business_status",
                       "lat", "lon", "district", "district_std")
@@ -1871,6 +2091,18 @@ summarise_years_by_school <- function(cleaned_data, vaccine_type = NULL) {
   years_by_school <- summarise_years_by_school(kinder_dat, vaccine_type = vaccine_type_to_keep)
   saveRDS(years_by_school, file.path(clean_data_dir, "cleaned_data_years_by_school.rds"))
   readr::write_csv(years_by_school, file.path(clean_data_dir, "cleaned_data_years_by_school.csv"))
+
+  enrollment_sources <- summarise_enrollment_sources(kinder_dat)
+  if (!is.null(enrollment_sources)) {
+    saveRDS(enrollment_sources, file.path(clean_data_dir, "cleaned_data_enrollment_sources.rds"))
+    readr::write_csv(enrollment_sources,
+                     file.path(clean_data_dir, "cleaned_data_enrollment_sources.csv"))
+    src_tab <- table(ifelse(is.na(kinder_dat$enrollment_source), "none",
+                            kinder_dat$enrollment_source))
+    message("Enrollment source (rows): ",
+            paste(names(src_tab), as.integer(src_tab), sep = " ", collapse = "; "),
+            ". By year: cleaned_data_enrollment_sources.csv")
+  }
   
   # ---- PART 4: Additional flagging DQA checks ---------------------------------
   message("\n=== PART 4: Additional data quality checks ===")
@@ -1934,7 +2166,8 @@ summarise_years_by_school <- function(cleaned_data, vaccine_type = NULL) {
   )
   kinder_dat <- result$data
   dqa_report$part4$enrollment_deviation <- result$n_flagged
-  message("  Enrollment deviation >100% from school mean: ", result$n_flagged, " rows flagged")
+  message("  Enrollment deviation >100% from school mean: ", result$n_flagged, " rows flagged",
+          .count_by_source(result$flagged))
   
   result <- dqa_check_current_deviation(
     df            = kinder_dat,
@@ -1954,7 +2187,8 @@ summarise_years_by_school <- function(cleaned_data, vaccine_type = NULL) {
   )
   kinder_dat <- result$data
   dqa_report$part4$extreme_outliers <- result$n_flagged
-  message("  Extreme enrollment outliers (10x median): ", result$n_flagged, " rows flagged")
+  message("  Extreme enrollment outliers (10x median): ", result$n_flagged, " rows flagged",
+          .count_by_source(result$flagged))
   
   message("\n========================================")
   message("PART 4 DQA SUMMARY (flagged for review, not removed)")
@@ -2239,6 +2473,7 @@ summarise_years_by_school <- function(cleaned_data, vaccine_type = NULL) {
     locations        = locations,
     obs_populations  = obs_populations,
     excluded_rows    = excluded_rows,
-    years_by_school  = years_by_school
+    years_by_school  = years_by_school,
+    enrollment_sources = enrollment_sources
   ))
 }

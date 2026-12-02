@@ -52,11 +52,12 @@ for several types, \code{TRUE} only for series whose name contains
 \value{
 For a single type, a named list with components \code{kinder_dat},
   \code{obs}, \code{locations}, \code{obs_populations},
-  \code{excluded_rows} and \code{years_by_school}, returned invisibly. For
+  \code{excluded_rows}, \code{years_by_school} and
+  \code{enrollment_sources}, returned invisibly. For
   several types (or \code{NULL}), invisibly a list with \code{by_type} (one
   such list per type, named by type), \code{cleaned_data_all_types} (the
-  stacked cleaned tables), \code{excluded_rows_all_types} and
-  \code{years_by_school}.
+  stacked cleaned tables), \code{excluded_rows_all_types},
+  \code{years_by_school} and \code{enrollment_sources_all_types}.
 }
 \description{
 State-agnostic wrapper that, for each vaccine series requested:
@@ -106,6 +107,16 @@ built (duplicate school-years) stay in \code{cleaned_data}; see
 \code{duplicate_conflicts.csv}. With several types the per-type files are
 stacked into \code{cleaned_data_excluded_rows_all_types}, and one
 \code{cleaned_data_years_by_school} covers all types.
+
+\strong{Enrollment sources.} When step 3 recorded where each enrollment
+came from (\code{enrollment_source}; see
+\code{\link{standardize_kinder_format}}), it is kept in
+\code{cleaned_data} with \code{nces_k_enrollment}, and
+\code{cleaned_data_enrollment_sources} gives rows, schools and enrollment
+by year and source (\code{\link{summarise_enrollment_sources}}). The
+enrollment deviation and extreme-outlier checks show the NCES count beside
+each flagged row and count the flags by source. Flags are for review only;
+fix a count with \code{enrollment_overrides} in step 3.
 
 \strong{VaxView.} The CDC VaxView observations appended to \code{obs} are
 MMR coverage, so by default they are only added to a series whose name
