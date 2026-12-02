@@ -75,12 +75,13 @@ library(tidyschoolvax)
 paths <- setup_paths(project_root = here::here(), state = "ca")
 list2env(paths, envir = environment())
 
-# 2. Download state-agnostic data (GreatSchools.org, CDC VaxView)
+# 2. Download state-agnostic data (GreatSchools.org, CDC VaxView, NCES)
 download_agnostic_data(
   state            = "ca",
   state_name       = "California",
   greatschools_dir = greatschools_dir,
-  vaxview_dir      = vaxview_dir
+  vaxview_dir      = vaxview_dir,
+  nces_dir         = nces_dir
 )
 
 # 3. Standardize school names, assign unique IDs, and geocode
@@ -93,6 +94,7 @@ school_vax_joined <- standardize_schools(
   temp_data_dir    = temp_data_dir,
   state_geo_dir    = state_geo_dir,
   state_dir        = state_dir,
+  nces_cache_dir   = nces_dir,
   addr_source_pref = "kinder"
 )
 
@@ -134,7 +136,9 @@ See `vignette("preprocessing-orchestration", package = "tidyschoolvax")` for a c
 
 | Function | Description |
 |---|---|
-| `download_agnostic_data()` | Download GreatSchools.org and CDC VaxView data |
+| `download_agnostic_data()` | Download GreatSchools.org, CDC VaxView, NCES school directory and NCES kindergarten enrollment data |
+| `download_nces_directories()` | Download the NCES public (CCD) and private (PSS) school directories for a state |
+| `download_nces_k_enrollment()` | Download NCES (CCD) kindergarten enrollment for every public school in a state, by year |
 | `scrape_greatschools_schools()` | Scrape school listings from GreatSchools.org |
 | `combine_vaxview_data()` / `save_vaxview_parquet()` | Load and save CDC VaxView data |
 
@@ -143,6 +147,7 @@ See `vignette("preprocessing-orchestration", package = "tidyschoolvax")` for a c
 | Function | Description |
 |---|---|
 | `standardize_schools()` | Match school names across sources, assign IDs, and geocode |
+| `attach_enrollment()` | Add the NCES kindergarten count for each record's school and year as `nces_k_enrollment` (run by `standardize_schools()`; state counts are not replaced) |
 | `review_unmatched_schools()` | List the closest reference candidates for kindergarten schools that matched nothing, with a likely explanation (also written by `standardize_schools()` as `unmatched_school_review.csv`) |
 | `clean_kinder_data()` | Clean and standardize kindergarten vaccination data |
 | `clean_doe_data()` | Clean Department of Education school roster data |
