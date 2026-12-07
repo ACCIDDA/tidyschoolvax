@@ -207,16 +207,21 @@ load_and_merge_cache <- function(unique_schools, save_path, max_dist_m = 1000) {
       dplyr::mutate(
         dplyr::across(dplyr::any_of(c("place_id_cache", "formatted_address_cache")),
                       as.character),
-        place_id_cache = if (has_ll_1a) {
-          too_far <- !is.na(lat) & !is.na(lon) & !is.na(lat_1a) & !is.na(lon_1a) &
+        # A cached row far from the school's own coordinates describes some
+        # other place: neither its place_id nor its address is copied. (A
+        # school with no coordinates of its own is never "far".)
+        too_far_1a = if (has_ll_1a) {
+          !is.na(lat) & !is.na(lon) & !is.na(lat_1a) & !is.na(lon_1a) &
             .haversine_m(lat, lon, as.numeric(lat_1a), as.numeric(lon_1a)) > max_dist_m
-          dplyr::if_else(too_far | place_id_cache %in% bad_ids, NA_character_, place_id_cache)
-        } else place_id_cache,
+        } else FALSE,
+        place_id_cache = dplyr::if_else(too_far_1a | place_id_cache %in% bad_ids,
+                                        NA_character_, place_id_cache),
         got_place_id_from_cache = is.na(place_id) & !is.na(place_id_cache),
         place_id = dplyr::coalesce(place_id, place_id_cache),
         # Only coalesce formatted_address if the cache column was actually joined
         formatted_address = if (has_fmt_1a)
-          dplyr::coalesce(formatted_address, formatted_address_cache)
+          dplyr::coalesce(formatted_address,
+                          dplyr::if_else(too_far_1a, NA_character_, formatted_address_cache))
         else
           formatted_address,
         geo_source = dplyr::if_else(
@@ -226,7 +231,8 @@ load_and_merge_cache <- function(unique_schools, save_path, max_dist_m = 1000) {
         )
       ) %>%
       dplyr::select(-place_id_cache,
-                    -dplyr::any_of(c("formatted_address_cache", "lat_1a", "lon_1a")),
+                    -dplyr::any_of(c("formatted_address_cache", "lat_1a", "lon_1a",
+                                     "too_far_1a")),
                     -got_place_id_from_cache)
   }
   
@@ -348,11 +354,15 @@ load_and_merge_cache <- function(unique_schools, save_path, max_dist_m = 1000) {
                       lon = suppressWarnings(as.numeric(lon)))
   d <- d[!is.na(d$place_id) & d$place_id != "" & !is.na(d$lat) & !is.na(d$lon), ]
   if (nrow(d) == 0) return(character(0))
-  spread <- d %>%
-    dplyr::group_by(place_id) %>%
-    dplyr::summarise(spread_m = .haversine_m(min(lat), min(lon), max(lat), max(lon)),
-                     .groups = "drop")
-  spread$place_id[spread$spread_m > max_spread_m]
+  # Largest distance between any two recorded locations (a bounding box's
+  # diagonal would overstate it: three points 800 m apart span ~1.06 km).
+  d <- d[d$place_id %in% d$place_id[duplicated(d$place_id)], , drop = FALSE]
+  if (nrow(d) == 0) return(character(0))
+  max_pair <- vapply(split(d, d$place_id), function(g) {
+    ij <- utils::combn(nrow(g), 2)
+    max(.haversine_m(g$lat[ij[1, ]], g$lon[ij[1, ]], g$lat[ij[2, ]], g$lon[ij[2, ]]))
+  }, numeric(1))
+  names(max_pair)[max_pair > max_spread_m]
 }
 
 # ------------------------------------------------------------------------------

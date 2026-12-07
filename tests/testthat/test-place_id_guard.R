@@ -26,6 +26,18 @@ test_that("place_ids recorded far apart are ambiguous", {
   expect_length(.ambiguous_place_ids(c("p", NA), c(41.9, 45), c(-70.6, -70)), 0)
 })
 
+test_that("ambiguity is the largest distance between recorded points, not a bounding box", {
+  # Equilateral triangle with ~800 m sides: every pair is within 1 km, but the
+  # bounding box's diagonal is ~1.06 km.
+  lat0 <- 42; dlat <- 800 / 111195; dlon <- 800 / (111195 * cos(lat0 * pi / 180))
+  lat <- c(lat0, lat0, lat0 + dlat * sqrt(3) / 2)
+  lon <- c(-71, -71 + dlon, -71 + dlon / 2)
+  expect_length(.ambiguous_place_ids(rep("p", 3), lat, lon), 0)
+  # Add a fourth point 2 km away and it is ambiguous.
+  expect_equal(.ambiguous_place_ids(rep("p", 4), c(lat, lat0 + 2 * 2000 / 111195),
+                                    c(lon, -71)), "p")
+})
+
 test_that("a cached place_id isn't copied onto a school somewhere else", {
   path <- file.path(withr::local_tempdir(), "geocoded_cache.rds")
   saveRDS(cold_spring_cache(), path)
@@ -69,6 +81,26 @@ test_that("a consistent cached place far from the school's own coordinates isn't
   expect_equal(c(out$lat, out$lon), c(42.50, -71.50))
   # Unless the threshold allows it.
   expect_equal(load_and_merge_cache(far, path, max_dist_m = 2e5)$place_id, "pO")
+})
+
+test_that("a far cached row's address isn't copied either, but a school without coordinates gets it", {
+  cache <- cold_spring_cache()
+  cache$formatted_address <- c("1 Plymouth Rd", "1 Belchertown Rd", "2 Plymouth Rd", "3 Oak St")
+  path <- file.path(withr::local_tempdir(), "geocoded_cache.rds")
+  saveRDS(cache, path)
+
+  far <- tibble::tibble(school_name = "oak school", county_std = "plymouth",
+                        lat = 42.50, lon = -71.50)
+  out <- load_and_merge_cache(far, path)
+  expect_true(is.na(out$formatted_address))
+  expect_equal(c(out$lat, out$lon), c(42.50, -71.50))
+
+  near <- tibble::tibble(school_name = "oak school", county_std = "plymouth",
+                         lat = 41.9001, lon = -70.6001)
+  expect_equal(load_and_merge_cache(near, path)$formatted_address, "3 Oak St")
+
+  no_coords <- tibble::tibble(school_name = "oak school", county_std = "plymouth")
+  expect_equal(load_and_merge_cache(no_coords, path)$formatted_address, "3 Oak St")
 })
 
 test_that("NCES links follow each school's own location, not every cached one", {
