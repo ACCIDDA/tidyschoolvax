@@ -122,8 +122,12 @@ standardize_kinder_format <- function(
   if (use_state && is.null(enrollment_col)) {
     stop("enrollment_col is needed for denominator = \"", denominator, "\".", call. = FALSE)
   }
+  if (use_nces && is.null(nces_enrollment_col)) {
+    stop("nces_enrollment_col is needed for denominator = \"", denominator, "\".",
+         call. = FALSE)
+  }
   if (is.null(current_col) == is.null(rate_col)) {
-    stop("Give either current_col (counts) or rate_col (proportions), not both.", call. = FALSE)
+    stop("Give exactly one of current_col (counts) or rate_col (proportions).", call. = FALSE)
   }
   if (!is.null(total_exempt_col) && !is.null(exempt_rate_col)) {
     stop("Give either total_exempt_col (counts) or exempt_rate_col (proportions), not both.",
@@ -183,6 +187,10 @@ standardize_kinder_format <- function(
     if (any(x > 1, na.rm = TRUE)) {
       stop("`", col, "` has values above 1; rates must be proportions (0-1). ",
            "Convert percentages first.", call. = FALSE)
+    }
+    if (any(x < 0, na.rm = TRUE)) {
+      stop("`", col, "` has values below 0; rates must be proportions (0-1).",
+           call. = FALSE)
     }
     x
   }

@@ -85,9 +85,9 @@ test_that("rates above 1 are an error, not a guess", {
 test_that("conflicting or missing arguments are caught", {
   expect_error(do.call(standardize_kinder_format,
                        base_args(enrollment_col = "enr", current_col = "cur", rate_col = "rate")),
-               "either current_col")
+               "exactly one of current_col")
   expect_error(do.call(standardize_kinder_format, base_args(enrollment_col = "enr")),
-               "either current_col")
+               "exactly one of current_col")
   expect_error(do.call(standardize_kinder_format,
                        base_args(enrollment_col = "enr", rate_col = "rate",
                                  total_exempt_col = "enr", exempt_rate_col = "erate")),
@@ -98,4 +98,29 @@ test_that("conflicting or missing arguments are caught", {
   expect_error(do.call(standardize_kinder_format,
                        base_args(denominator = "nces", rate_col = "rate")),
                "attach_enrollment")
+  # An explicit NULL NCES column is an error, not a silently all-NA denominator.
+  for (d in c("nces", "state_then_nces")) {
+    expect_error(do.call(standardize_kinder_format,
+                         base_args(denominator = d, enrollment_col = "enr", rate_col = "rate",
+                                   nces_enrollment_col = NULL)),
+                 "nces_enrollment_col is needed")
+  }
+})
+
+test_that("negative rates are an error too", {
+  df <- denom_fixture()
+  df$erate[1] <- -0.02
+  expect_error(
+    standardize_kinder_format(df, school_id_col = "sid", year_col = "yr",
+                              enrollment_col = "enr", rate_col = "rate",
+                              exempt_rate_col = "erate",
+                              med_exempt_col = "med", rel_exempt_col = "rel"),
+    "`erate` has values below 0")
+  df <- denom_fixture()
+  df$rate[3] <- -0.5
+  expect_error(
+    standardize_kinder_format(df, school_id_col = "sid", year_col = "yr",
+                              enrollment_col = "enr", rate_col = "rate",
+                              med_exempt_col = "med", rel_exempt_col = "rel"),
+    "below 0")
 })
