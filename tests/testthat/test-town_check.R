@@ -76,7 +76,13 @@ test_that("step 2 matches same-named schools to the record's own town", {
   tmp <- withr::local_tempdir()
   dirs <- file.path(tmp, c("geo", "review", "temp"))
   for (d in dirs) dir.create(d)
+  real_cascade <- run_matching_cascade
+  captured_passes <- NULL
   local_mocked_bindings(
+    run_matching_cascade = function(...) {
+      captured_passes <<- list(...)$passes
+      real_cascade(...)
+    },
     geocode_original_then_std = function(df, ...) {
       df$place_id <- rep(NA_character_, nrow(df)); df$geocode_name_used <- rep("original", nrow(df)); df
     },
@@ -134,6 +140,13 @@ test_that("step 2 matches same-named schools to the record's own town", {
   rejected <- utils::read.csv(file.path(dirs[2], "town_check_rejected.csv"))
   expect_true(all(rejected$record_town == "hanover"))
 
+  # The town fuzzy pass only sees records and schools that have a town.
+  town_pass <- Filter(function(p) identical(p$label, "town"), captured_passes)[[1]]
+  d1 <- data.frame(town_vacc = c("abington", NA, ""))
+  d2 <- data.frame(town_ref = c(NA, "plymouth"))
+  expect_equal(town_pass$row_filter1(d1)$town_vacc, "abington")
+  expect_equal(town_pass$row_filter2(d2)$town_ref, "plymouth")
+
   # Without the town check, all three records collapse onto one school.
   run(FALSE)
   off <- readRDS(file.path(dirs[3], "kinder_vaccination_clean_02.rds"))
@@ -144,7 +157,7 @@ test_that("a village name covers the town it lies in", {
   sq <- function(lat, lon, h) sf::st_polygon(list(rbind(c(lon - h, lat - h), c(lon + h, lat - h),
                                                          c(lon + h, lat + h), c(lon - h, lat + h),
                                                          c(lon - h, lat - h))))
-  mcd <- sf::st_transform(sf::st_sf(town = c("falmouth", "mashpee"),
+  mcd <- sf::st_transform(sf::st_sf(town = c("falmouth", "mashpee"), county = "barnstable",
     geometry = sf::st_sfc(sq(41.58, -70.58, 0.06), sq(41.62, -70.45, 0.04), crs = 4326)), 5070)
   village <- sf::st_transform(sf::st_sf(town = "east falmouth",
     geometry = sf::st_sfc(sq(41.57, -70.55, 0.01), crs = 4326)), 5070)
@@ -153,4 +166,39 @@ test_that("a village name covers the town it lies in", {
   expect_true(.town_agrees("East Falmouth", 41.55, -70.62, NA, towns))
   # But not one in Mashpee.
   expect_false(.town_agrees("East Falmouth", 41.64, -70.44, NA, towns))
+  # The village takes its town's county.
+  expect_equal(towns$county[towns$town == "east falmouth"], "barnstable")
+})
+
+test_that("same-named towns in different counties stay separate", {
+  sq <- function(lat, lon, h = 0.02) sf::st_polygon(list(rbind(c(lon - h, lat - h), c(lon + h, lat - h),
+                                                         c(lon + h, lat + h), c(lon - h, lat + h),
+                                                         c(lon - h, lat - h))))
+  # Two Washington Townships ~100 km apart, as in Pennsylvania.
+  raw <- sf::st_transform(sf::st_sf(
+    town = c("washington", "washington", "elk"), county = c("berks", "erie", "erie"),
+    geometry = sf::st_sfc(sq(40.40, -75.70), sq(41.90, -79.90), sq(41.90, -79.86), crs = 4326)),
+    5070)
+  towns <- .union_by_town(raw)
+  expect_equal(nrow(towns), 3L)
+  expect_setequal(towns$county[towns$town == "washington"], c("berks", "erie"))
+
+  # A Berks County record isn't satisfied by a school in Erie County's Washington...
+  expect_false(.town_agrees("Washington", 41.90, -79.90, NA, towns, record_county = "Berks"))
+  # ...but is by one in its own.
+  expect_true(.town_agrees("Washington", 40.40, -75.70, NA, towns, record_county = "Berks County"))
+  # Without a county, any same-named town counts (the previous behaviour).
+  expect_true(.town_agrees("Washington", 41.90, -79.90, NA, towns))
+  # A county with no town of that name falls back to every same-named town.
+  expect_true(.town_agrees("Washington", 41.90, -79.90, NA, towns, record_county = "Lancaster"))
+  # Town-to-town (school without coordinates) uses each side's own county.
+  expect_false(.town_agrees("Washington", NA, NA, "Elk", towns,
+                            record_county = "berks", ref_county = "erie"))
+  expect_true(.town_agrees("Washington", NA, NA, "Elk", towns,
+                           record_county = "erie", ref_county = "erie"))
+})
+
+test_that("boundaries get their county from the Census county code", {
+  expect_equal(.county_from_fips(c("25", "24"), c("023", "033")),
+               c("plymouth", "prince georges"))
 })

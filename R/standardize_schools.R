@@ -446,8 +446,11 @@ standardize_schools <- function(state_id,
   if ("town_vacc" %in% names(kinder_elem) && "city" %in% names(master_full)) {
     kinder_elem$town_key <- kinder_elem$town_vacc
     master_full$town_key <- .normalize_town(master_full$city)
+    # The normalized town_key replaces the raw city here, so "Town of
+    # Plymouth" and "Plymouth" count as the same town.
     by_town <- exact_match_locations(kinder_elem, master_full,
-                                     cols = c(exact_cols_kinder, "town_key"), require = "all")
+                                     cols = c(setdiff(exact_cols_kinder, "city"), "town_key"),
+                                     require = "all")
     rest <- kinder_elem[!kinder_elem$orig_id %in% by_town$matched$orig_id_1, , drop = FALSE]
     others <- if (length(exact_cols_kinder) > 0) {
       exact_match_locations(rest, master_full, cols = exact_cols_kinder, require = "all")$matched
@@ -598,7 +601,11 @@ standardize_schools <- function(state_id,
           match_cols1 = c("county_std", "town_vacc"),
           match_cols2 = c("county_std", "town_ref"),
           threshold_jw = 0.15, threshold_jw_min = 0.3, exact_jw = 0.10,
-          condition = has_town_fuzzy),
+          condition = has_town_fuzzy,
+          # Only records and schools that have a town: grouping turns a
+          # missing town into the text "na", which would pair them up.
+          row_filter1 = function(d) d[!is.na(d$town_vacc) & d$town_vacc != "", , drop = FALSE],
+          row_filter2 = function(d) d[!is.na(d$town_ref) & d$town_ref != "", , drop = FALSE]),
       list(label = "district_type",
           match_cols1 = c("county_std", "district_std", "school_type"),
           match_cols2 = c("county_std", "district_std", "school_type"),
