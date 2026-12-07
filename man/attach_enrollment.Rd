@@ -23,7 +23,8 @@ attach_enrollment(
 is missing or stale (see \code{\link{download_nces_k_enrollment}}).}
 
 \item{max_age_days, refresh}{Passed to
-\code{\link{download_nces_k_enrollment}}.}
+\code{\link{download_nces_k_enrollment}} and, for the private-school
+counts, to the NCES directory download.}
 }
 \value{
 \code{df} with an integer \code{nces_k_enrollment} column, placed
@@ -31,19 +32,27 @@ is missing or stale (see \code{\link{download_nces_k_enrollment}}).}
   enrollment can't be loaded, the column is all \code{NA}, with a warning.
 }
 \description{
-Adds \code{nces_k_enrollment}: the NCES Common Core of Data kindergarten
-count for the record's school and school year.  It is its own column and
+Adds \code{nces_k_enrollment}: the NCES kindergarten count for the record's
+school and school year, from the Common Core of Data (CCD) for public
+schools and the Private School Survey (PSS) for private ones.  It is its own column and
 is added even when the state reports its own counts; nothing else changes.
 Later steps can use it as a denominator for states without counts, or to
 check state counts that look wrong.
 }
 \details{
-A record gets a count when step 2 linked its school to a public school in
-NCES (\code{nces_source == "nces_ccd"}) and CCD has a count for that school
-and year.  It is \code{NA} for private schools (not covered yet), schools
-without an NCES link, years CCD hasn't released yet, and counts NCES
-reports as missing or suppressed.  Newer years are not filled with an
-older year's count.
+A record gets a count when step 2 linked its school to an NCES school
+(\code{nces_source} \code{"nces_ccd"} or \code{"nces_pss"}) and NCES has
+a count for that school and year.  Public-school counts are CCD
+kindergarten membership (\code{\link{download_nces_k_enrollment}});
+private-school counts are PSS item P160, kindergarten enrollment (not
+transitional kindergarten or transitional first grade), from the PSS
+directory step 1 saves (\code{\link{download_nces_directories}}).
+
+It is \code{NA} for schools without an NCES link, years NCES hasn't
+released yet, counts CCD reports as missing or suppressed, private schools
+without kindergarten, and PSS off-years: PSS is biennial (2013-14, 2015-16,
+...), so private schools have no count for 2014-15, 2016-17 and so on.
+Missing years are not filled from a neighbouring year.
 
 \code{\link{standardize_schools}} runs this at the end of step 2, so
 \code{kinder_vaccination_clean_02} already has the column.  Running it on

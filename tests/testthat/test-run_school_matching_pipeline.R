@@ -595,9 +595,12 @@ test_that(".run_school_matching_pipeline() adds nces_k_enrollment when given an 
   temp_dir   <- file.path(tmp, "temp");   dir.create(temp_dir)
   nces_dir   <- file.path(tmp, "nces")
   write_geocode_cache(geo_dir)
-  local_mocked_bindings(.download_ccd_k_enrollment = function(...) {
-    tibble::tibble(year = 2015L, ncessch = "1", k_enrollment = 10L)
-  })
+  local_mocked_bindings(
+    .download_ccd_k_enrollment = function(...) {
+      tibble::tibble(year = 2015L, ncessch = "1", k_enrollment = 10L)
+    },
+    .pss_k_enrollment = function(...) NULL
+  )
 
   run <- function(nces_dir) suppressWarnings(suppressMessages(
     .run_school_matching_pipeline(

@@ -301,7 +301,10 @@ dplyr::left_join(
 #     counts), "nces" (NCES kindergarten counts from step 2, for states with no
 #     counts; check step 2's NCES links first), or "state_then_nces" (state
 #     counts, with NCES filling the gaps). The output records the source of
-#     each row in `enrollment_source`.
+#     each row in `enrollment_source` ("nces_ccd" for public schools,
+#     "nces_pss" for private ones). NCES counts private schools only every
+#     other year (PSS editions 2013-14, 2015-16, ...), so with "nces" private
+#     schools have no enrollment in the years between.
 #
 # Enrollment fixes: step 4 flags enrollment outliers (deviation >100% from a
 # school's mean; >=10x its median) and shows the NCES count beside each one.

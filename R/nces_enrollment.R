@@ -12,7 +12,8 @@
 #   - attach_enrollment(): adds `nces_k_enrollment` to the step 2 output.
 #     Nothing is replaced; later steps decide whether to use it.
 #
-#   Private schools (PSS) are not covered yet, so they get NA.
+#   Private schools come from the Private School Survey (PSS), which is
+#   biennial: its off-years are NA.
 # ==============================================================================
 
 
@@ -171,18 +172,26 @@ download_nces_k_enrollment <- function(state_abbr, nces_dir, max_age_days = 180,
 
 #' Attach NCES kindergarten enrollment to vaccination records
 #'
-#' Adds \code{nces_k_enrollment}: the NCES Common Core of Data kindergarten
-#' count for the record's school and school year.  It is its own column and
+#' Adds \code{nces_k_enrollment}: the NCES kindergarten count for the record's
+#' school and school year, from the Common Core of Data (CCD) for public
+#' schools and the Private School Survey (PSS) for private ones.  It is its own column and
 #' is added even when the state reports its own counts; nothing else changes.
 #' Later steps can use it as a denominator for states without counts, or to
 #' check state counts that look wrong.
 #'
-#' A record gets a count when step 2 linked its school to a public school in
-#' NCES (\code{nces_source == "nces_ccd"}) and CCD has a count for that school
-#' and year.  It is \code{NA} for private schools (not covered yet), schools
-#' without an NCES link, years CCD hasn't released yet, and counts NCES
-#' reports as missing or suppressed.  Newer years are not filled with an
-#' older year's count.
+#' A record gets a count when step 2 linked its school to an NCES school
+#' (\code{nces_source} \code{"nces_ccd"} or \code{"nces_pss"}) and NCES has
+#' a count for that school and year.  Public-school counts are CCD
+#' kindergarten membership (\code{\link{download_nces_k_enrollment}});
+#' private-school counts are PSS item P160, kindergarten enrollment (not
+#' transitional kindergarten or transitional first grade), from the PSS
+#' directory step 1 saves (\code{\link{download_nces_directories}}).
+#'
+#' It is \code{NA} for schools without an NCES link, years NCES hasn't
+#' released yet, counts CCD reports as missing or suppressed, private schools
+#' without kindergarten, and PSS off-years: PSS is biennial (2013-14, 2015-16,
+#' ...), so private schools have no count for 2014-15, 2016-17 and so on.
+#' Missing years are not filled from a neighbouring year.
 #'
 #' \code{\link{standardize_schools}} runs this at the end of step 2, so
 #' \code{kinder_vaccination_clean_02} already has the column.  Running it on
@@ -196,7 +205,8 @@ download_nces_k_enrollment <- function(state_abbr, nces_dir, max_age_days = 180,
 #'   (\code{setup_paths()$nces_dir}); the enrollment is downloaded here if it
 #'   is missing or stale (see \code{\link{download_nces_k_enrollment}}).
 #' @param max_age_days,refresh Passed to
-#'   \code{\link{download_nces_k_enrollment}}.
+#'   \code{\link{download_nces_k_enrollment}} and, for the private-school
+#'   counts, to the NCES directory download.
 #'
 #' @return \code{df} with an integer \code{nces_k_enrollment} column, placed
 #'   after \code{total_k_students} when that column exists.  If the
@@ -223,12 +233,22 @@ attach_enrollment <- function(df, state_abbr, nces_dir, max_age_days = 180,
                                      first_year = .nces_first_year(df$year_source),
                                      max_age_days = max_age_days, refresh = refresh)
 
+  pss <- .pss_k_enrollment(state_abbr, nces_dir,
+                           first_year = .nces_first_year(df$year_source),
+                           max_age_days = max_age_days, refresh = refresh)
+
   year <- .school_year_start(df$year_source)
+  key <- paste(df$nces_id, year)
   is_ccd <- df$nces_source %in% "nces_ccd" & !is.na(df$nces_id)
+  is_pss <- df$nces_source %in% "nces_pss" & !is.na(df$nces_id)
   counts <- rep(NA_integer_, nrow(df))
   if (!is.null(enr) && nrow(enr) > 0) {
-    hit <- match(paste(df$nces_id, year), paste(enr$ncessch, enr$year))
+    hit <- match(key, paste(enr$ncessch, enr$year))
     counts[is_ccd] <- enr$k_enrollment[hit[is_ccd]]
+  }
+  if (!is.null(pss) && nrow(pss) > 0) {
+    hit <- match(key, paste(pss$ppin, pss$year))
+    counts[is_pss] <- pss$k_enrollment[hit[is_pss]]
   }
   df$nces_k_enrollment <- counts
   if ("total_k_students" %in% names(df)) {
@@ -236,12 +256,40 @@ attach_enrollment <- function(df, state_abbr, nces_dir, max_age_days = 180,
   }
 
   latest <- if (is.null(enr) || nrow(enr) == 0) NA_integer_ else max(enr$year)
-  message(sprintf(paste0("NCES kindergarten enrollment: %d of %d rows have a count ",
-                         "(%d rows link to an NCES public school; ",
-                         "%d of those are after the latest CCD year, %s)."),
-                  sum(!is.na(counts)), nrow(df), sum(is_ccd),
+  pss_years <- if (is.null(pss) || nrow(pss) == 0) integer(0) else sort(unique(pss$year))
+  message(sprintf(paste0("NCES kindergarten enrollment: %d of %d rows have a count. ",
+                         "Public (CCD): %d rows linked, %d with a count; %d are after the ",
+                         "latest CCD year, %s. Private (PSS): %d rows linked, %d with a count; ",
+                         "PSS editions: %s (other years have none)."),
+                  sum(!is.na(counts)), nrow(df),
+                  sum(is_ccd), sum(!is.na(counts[is_ccd])),
                   sum(is_ccd & !is.na(year) & !is.na(latest) & year > latest),
                   if (is.na(latest)) "none loaded" else
-                    sprintf("%d-%02d", latest, (latest + 1L) %% 100L)))
+                    sprintf("%d-%02d", latest, (latest + 1L) %% 100L),
+                  sum(is_pss), sum(!is.na(counts[is_pss])),
+                  if (length(pss_years) == 0) "none loaded" else
+                    paste(sprintf("%d-%02d", pss_years, (pss_years + 1L) %% 100L), collapse = ", ")))
   df
+}
+
+# Internal: PSS kindergarten enrollment (item P160) by school and fall year,
+# from the private-school directory step 1 saves. NULL (with a warning) when
+# it can't be loaded, so public-school counts are still attached.
+.pss_k_enrollment <- function(state_abbr, nces_dir, first_year, max_age_days = 180,
+                              refresh = FALSE) {
+  dirs <- tryCatch(
+    .download_nces_directories(state_abbr, nces_dir, first_year = first_year,
+                               max_age_days = max_age_days, refresh = refresh),
+    error = function(e) {
+      warning("NCES private-school directory could not be loaded (", conditionMessage(e),
+              "); private schools get no NCES count.", call. = FALSE)
+      NULL
+    })
+  pss <- dirs$pss
+  if (is.null(pss) || !"k_enrollment" %in% names(pss)) return(NULL)
+  # The directory's year is the edition's spring year (2014 = 2013-14);
+  # counts are keyed by fall year like CCD's.
+  tibble::tibble(ppin = as.character(pss$ppin), year = as.integer(pss$year) - 1L,
+                 k_enrollment = as.integer(pss$k_enrollment)) %>%
+    dplyr::distinct(ppin, year, .keep_all = TRUE)
 }

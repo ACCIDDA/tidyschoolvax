@@ -40,8 +40,10 @@ are, one row per school per year, in \code{nces_dir}:
     \code{latitude}/\code{longitude}.
   \item \code{nces_pss_directory_<state>.rds}: \code{year} (the spring year
     of the edition), \code{ppin}, \code{school_name}, address (physical
-    location where reported, else mailing), \code{county_fips}, and
-    \code{latitude}/\code{longitude}.
+    location where reported, else mailing), \code{county_fips},
+    \code{latitude}/\code{longitude}, and \code{k_enrollment} (PSS item
+    P160, kindergarten enrollment; \code{NA} where the school offers no
+    kindergarten).
 }
 This is the one NCES download the pipeline makes:
 \code{\link{download_agnostic_data}} calls it in step 1, and

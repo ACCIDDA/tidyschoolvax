@@ -70,7 +70,7 @@ ccd_dir_fixture <- function(years = 2015:2024) {
 }
 pss_dir_fixture <- function(years = c(2016L, 2018L, 2020L, 2022L, 2024L)) {
   tibble::tibble(ppin = "P", school_name = "P Academy", year = years,
-                 latitude = 39.5, longitude = -76.5)
+                 latitude = 39.5, longitude = -76.5, k_enrollment = 20L)
 }
 save_nces_dir <- function(x, dir, which, first_year = 2000, age_days = 0) {
   attr(x, "downloaded_at") <- Sys.time() - age_days * 86400
@@ -126,6 +126,37 @@ test_that("PSS files keep the physical address where reported, else the mailing 
   expect_equal(out$city, c("Towson", "Dundalk"))
   expect_true(all(is.na(out$zip)))
   expect_equal(out$county_fips, c("005", "005"))
+})
+
+test_that("PSS files keep kindergarten enrollment (P160), NA where there is no kindergarten", {
+  x <- tibble::tibble(PPIN = c("X", "Y", "Z"), PINST = c("X Academy", "Y School", "Z School"),
+                      PSTABB = "MD", LATITUDE24 = "39", LONGITUDE24 = "-76",
+                      P155 = c("1", "2", "1"), P160 = c("24", "", "0"),
+                      P170 = c("5", "", ""), P180 = c("3", "", ""), S_KG = c("32", "0", "0"))
+  out <- .parse_pss_edition(x, "MD", 2023)
+  # Kindergarten only: not transitional K (P170) or transitional first grade (P180).
+  expect_equal(out$k_enrollment, c(24L, NA, 0L))
+  # An edition without the item parses, with NA counts.
+  out <- .parse_pss_edition(x[, setdiff(names(x), "P160")], "MD", 2023)
+  expect_true(all(is.na(out$k_enrollment)))
+})
+
+test_that("a saved PSS directory without k_enrollment is downloaded again", {
+  dir <- withr::local_tempdir()
+  save_nces_dir(ccd_dir_fixture(2000:2024), dir, "ccd")
+  old <- pss_dir_fixture(); old$k_enrollment <- NULL
+  save_nces_dir(old, dir, "pss")
+  calls <- 0
+  local_mocked_bindings(
+    .download_ccd_directory = function(...) stop("should reuse the saved CCD file"),
+    .download_pss_directory = function(...) { calls <<- calls + 1; pss_dir_fixture() }
+  )
+  out <- suppressMessages(download_nces_directories("MD", dir))
+  expect_equal(calls, 1)
+  expect_true("k_enrollment" %in% names(out$pss))
+  # ...and then reused.
+  suppressMessages(download_nces_directories("MD", dir))
+  expect_equal(calls, 1)
 })
 
 test_that("PSS files parse whatever the edition's column names", {

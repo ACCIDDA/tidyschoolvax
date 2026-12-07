@@ -13,6 +13,11 @@ save_k_enroll <- function(x, dir, first_year = 2000, age_days = 0) {
   attr(x, "first_year") <- first_year
   saveRDS(x, .nces_k_enrollment_path(dir, "md"))
 }
+# attach_enrollment() also reads the PSS directory; tests that aren't about
+# private schools mock it away so nothing is downloaded.
+no_pss <- function(env = parent.frame()) {
+  local_mocked_bindings(.pss_k_enrollment = function(...) NULL, .env = env)
+}
 step2_fixture <- function() {
   tibble::tibble(
     school_id        = 1:7,
@@ -45,6 +50,7 @@ test_that("API rows reduce to school totals, with NCES missing codes as NA", {
 })
 
 test_that("attach_enrollment adds NCES counts by school and year, replacing nothing", {
+  no_pss()
   dir <- withr::local_tempdir()
   save_k_enroll(k_enroll_fixture(), dir)
   local_mocked_bindings(.download_ccd_k_enrollment = function(...) stop("should not download"))
@@ -68,6 +74,7 @@ test_that("attach_enrollment adds NCES counts by school and year, replacing noth
 })
 
 test_that("attach_enrollment can run again without duplicating the column", {
+  no_pss()
   dir <- withr::local_tempdir()
   save_k_enroll(k_enroll_fixture(), dir)
   once  <- suppressMessages(attach_enrollment(step2_fixture(), "md", dir))
@@ -76,6 +83,7 @@ test_that("attach_enrollment can run again without duplicating the column", {
 })
 
 test_that("attach_enrollment works without a state enrollment column", {
+  no_pss()
   dir <- withr::local_tempdir()
   save_k_enroll(k_enroll_fixture(), dir)
   df <- step2_fixture()
@@ -86,12 +94,14 @@ test_that("attach_enrollment works without a state enrollment column", {
 })
 
 test_that("attach_enrollment needs the step 2 NCES columns", {
+  no_pss()
   df <- step2_fixture()
   df$nces_id <- NULL
   expect_error(attach_enrollment(df, "md", withr::local_tempdir()), "nces_id")
 })
 
 test_that("a failed download falls back to the saved copy, else an NA column", {
+  no_pss()
   dir <- withr::local_tempdir()
   local_mocked_bindings(.download_ccd_k_enrollment = function(...) stop("offline"))
 
@@ -107,6 +117,7 @@ test_that("a failed download falls back to the saved copy, else an NA column", {
 })
 
 test_that("the saved file is reused while fresh and covering, else downloaded again", {
+  no_pss()
   dir <- withr::local_tempdir()
   requested <- NULL
   local_mocked_bindings(.download_ccd_k_enrollment = function(state_abbr, first_year) {
@@ -170,6 +181,7 @@ test_that("download_agnostic_data's NCES step also saves kindergarten enrollment
 })
 
 test_that("an unreadable or wrong-shaped saved file is downloaded again, not an error", {
+  no_pss()
   dir <- withr::local_tempdir()
   path <- .nces_k_enrollment_path(dir, "md")
 
@@ -186,6 +198,7 @@ test_that("an unreadable or wrong-shaped saved file is downloaded again, not an 
 })
 
 test_that("a damaged saved file and a failed download give an NA column", {
+  no_pss()
   dir <- withr::local_tempdir()
   writeLines("not an rds file", .nces_k_enrollment_path(dir, "md"))
   local_mocked_bindings(.download_ccd_k_enrollment = function(...) stop("offline"))
@@ -212,4 +225,76 @@ test_that("download_agnostic_data keeps k_enrollment in nces_dat when that downl
 
 test_that("the kindergarten URL uses the API's grade-k path", {
   expect_match(sprintf(.ccd_kenroll_url, 2020L, 24L), "/enrollment/2020/grade-k/\\?fips=24$")
+})
+
+# ---- Private schools (PSS) ------------------------------------------------------
+
+pss_k_fixture <- function() {
+  # Directory rows as step 1 saves them: year is the edition's spring year.
+  x <- tibble::tibble(ppin = c("P1", "P1", "P2"), school_name = "P", year = c(2016L, 2018L, 2016L),
+                      latitude = 39, longitude = -76, k_enrollment = c(18L, 22L, NA))
+  x
+}
+
+test_that("private schools get PSS counts for edition years and NA in off-years", {
+  dir <- withr::local_tempdir()
+  save_k_enroll(k_enroll_fixture(), dir)
+  local_mocked_bindings(.download_nces_directories = function(...) list(ccd = NULL, pss = pss_k_fixture()))
+  df <- tibble::tibble(
+    year_source      = c("2015-2016", "2016-2017", "2017-2018", "2015-2016", "2015-2016"),
+    total_k_students = c(20L, 21L, 23L, 9L, 48L),
+    nces_id          = c("P1", "P1", "P1", "P2", "A1"),
+    nces_source      = c("nces_pss", "nces_pss", "nces_pss", "nces_pss", "nces_ccd")
+  )
+  out <- suppressMessages(attach_enrollment(df, "md", dir))
+  # 2015-16 edition (file year 2016) -> 2015-16; 2016-17 is an off-year;
+  # P2 offers no kindergarten; the public school still gets its CCD count.
+  expect_equal(out$nces_k_enrollment, c(18L, NA, 22L, NA, 50L))
+})
+
+test_that("a PSS id isn't matched against CCD counts, or the reverse", {
+  dir <- withr::local_tempdir()
+  ccd <- k_enroll_fixture(); ccd$ncessch[1] <- "P1"          # same id string in CCD
+  save_k_enroll(ccd, dir)
+  local_mocked_bindings(.download_nces_directories = function(...) list(ccd = NULL, pss = pss_k_fixture()))
+  df <- tibble::tibble(year_source = "2015-2016", nces_id = "P1",
+                       nces_source = c("nces_pss", "nces_ccd"))
+  out <- suppressMessages(attach_enrollment(df, "md", dir))
+  expect_equal(out$nces_k_enrollment, c(18L, 50L))
+})
+
+test_that("if the PSS directory can't be loaded, public counts are still attached", {
+  dir <- withr::local_tempdir()
+  save_k_enroll(k_enroll_fixture(), dir)
+  local_mocked_bindings(.download_nces_directories = function(...) stop("offline"))
+  df <- tibble::tibble(year_source = "2015-2016", nces_id = c("P1", "A1"),
+                       nces_source = c("nces_pss", "nces_ccd"))
+  expect_warning(out <- suppressMessages(attach_enrollment(df, "md", dir)),
+                 "private schools get no NCES count")
+  expect_equal(out$nces_k_enrollment, c(NA, 50L))
+})
+
+test_that("NCES counts for private schools are labelled nces_pss in step 3", {
+  df <- data.frame(sid = 1:4, yr = "2020-2021", enr = c(NA, NA, 30L, NA),
+                   nces_k_enrollment = c(40L, 25L, 31L, NA),
+                   nces_source = c("nces_ccd", "nces_pss", "nces_pss", "nces_pss"),
+                   cur = 20L, med = NA_integer_, rel = NA_integer_)
+  args <- list(df, school_id_col = "sid", year_col = "yr", current_col = "cur",
+               med_exempt_col = "med", rel_exempt_col = "rel")
+  out <- do.call(standardize_kinder_format, c(args, denominator = "nces"))
+  expect_equal(out$enrollment_source, c("nces_ccd", "nces_pss", "nces_pss", NA))
+  out <- do.call(standardize_kinder_format,
+                 c(args, enrollment_col = "enr", denominator = "state_then_nces"))
+  expect_equal(out$enrollment_source, c("nces_ccd", "nces_pss", "state", NA))
+  # Without nces_source, NCES counts are labelled CCD, as before.
+  df$nces_source <- NULL
+  out <- do.call(standardize_kinder_format, c(list(df), args[-1], denominator = "nces"))
+  expect_equal(out$enrollment_source, c("nces_ccd", "nces_ccd", "nces_ccd", NA))
+})
+
+test_that("rows whose enrollment is a PSS count get no NCES ratio in step 4", {
+  d <- data.frame(school_id = 1:2, year = 2020, enrollment = c(31, 30),
+                  enrollment_source = c("nces_pss", "state"), nces_k_enrollment = c(31, 31))
+  out <- .add_nces_comparison(d)
+  expect_equal(out$enrollment_to_nces, c(NA, round(30 / 31, 2)))
 })

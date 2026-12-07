@@ -52,8 +52,10 @@
 #'     \code{latitude}/\code{longitude}.
 #'   \item \code{nces_pss_directory_<state>.rds}: \code{year} (the spring year
 #'     of the edition), \code{ppin}, \code{school_name}, address (physical
-#'     location where reported, else mailing), \code{county_fips}, and
-#'     \code{latitude}/\code{longitude}.
+#'     location where reported, else mailing), \code{county_fips},
+#'     \code{latitude}/\code{longitude}, and \code{k_enrollment} (PSS item
+#'     P160, kindergarten enrollment; \code{NA} where the school offers no
+#'     kindergarten).
 #' }
 #' This is the one NCES download the pipeline makes:
 #' \code{\link{download_agnostic_data}} calls it in step 1, and
@@ -96,8 +98,10 @@ download_nces_directories <- function(state_abbr, nces_dir,
   first_year <- min(first_year, .nces_first_coord_year)
   paths <- .nces_directory_paths(nces_dir, state_abbr)
 
-  usable <- function(x) {
-    if (is.null(x) || refresh) return(FALSE)
+  # `need`: columns a saved file must have; one saved by an older package
+  # version without them is downloaded again.
+  usable <- function(x, need = character()) {
+    if (is.null(x) || refresh || !all(need %in% names(x))) return(FALSE)
     age <- as.numeric(difftime(Sys.time(), attr(x, "downloaded_at"), units = "days"))
     covers <- !is.null(attr(x, "first_year")) && attr(x, "first_year") <= first_year
     length(age) == 1 && age <= max_age_days && covers
@@ -127,7 +131,7 @@ download_nces_directories <- function(state_abbr, nces_dir,
 
   # Private schools (PSS)
   pss <- read_cached(paths[["pss"]])
-  if (!usable(pss)) {
+  if (!usable(pss, need = "k_enrollment")) {
     fresh <- tryCatch(.download_pss_directory(state_abbr, first_year = first_year),
                       error = function(e) {
       if (!is.null(pss)) {
@@ -317,6 +321,9 @@ load_nces_reference <- function(state_abbr, cache_dir, first_year = 2015,
     address = col("PL_ADD", "PADDRS"), city = col("PL_CIT", "PCITY"),
     zip = col("PL_ZIP", "PZIP"), county_fips = col("PCNTY"),
     latitude = as.numeric(x[[lat_col]]), longitude = as.numeric(x[[lon_col]]),
+    # P160: kindergarten enrollment (not transitional K, P170, or transitional
+    # first grade, P180). Blank when the school offers no kindergarten (P155 = 2).
+    k_enrollment = if ("P160" %in% names(x)) suppressWarnings(as.integer(x$P160)) else NA_integer_,
     year = start + 1L
   )
 }
