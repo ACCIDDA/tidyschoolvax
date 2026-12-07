@@ -168,3 +168,48 @@ test_that("download_agnostic_data's NCES step also saves kindergarten enrollment
   expect_equal(res$nces_dat$k_enrollment$k_enrollment, k_enroll_fixture()$k_enrollment)
   expect_true(file.exists(.nces_k_enrollment_path(nces_dir, "md")))
 })
+
+test_that("an unreadable or wrong-shaped saved file is downloaded again, not an error", {
+  dir <- withr::local_tempdir()
+  path <- .nces_k_enrollment_path(dir, "md")
+
+  writeLines("not an rds file", path)
+  local_mocked_bindings(.download_ccd_k_enrollment = function(...) k_enroll_fixture())
+  expect_warning(out <- suppressMessages(attach_enrollment(step2_fixture(), "md", dir)),
+                 "Ignoring unreadable")
+  expect_equal(out$nces_k_enrollment[1], 50L)
+  expect_s3_class(readRDS(path), "data.frame")   # replaced by the fresh download
+
+  saveRDS(list(a = 1), path)
+  expect_warning(suppressMessages(attach_enrollment(step2_fixture(), "md", dir)),
+                 "Ignoring unreadable")
+})
+
+test_that("a damaged saved file and a failed download give an NA column", {
+  dir <- withr::local_tempdir()
+  writeLines("not an rds file", .nces_k_enrollment_path(dir, "md"))
+  local_mocked_bindings(.download_ccd_k_enrollment = function(...) stop("offline"))
+  out <- suppressWarnings(suppressMessages(attach_enrollment(step2_fixture(), "md", dir)))
+  expect_type(out$nces_k_enrollment, "integer")
+  expect_true(all(is.na(out$nces_k_enrollment)))
+})
+
+test_that("download_agnostic_data keeps k_enrollment in nces_dat when that download fails", {
+  tmp <- withr::local_tempdir()
+  local_mocked_bindings(
+    scrape_greatschools_schools = function(...) data.frame(schoolType = "public"),
+    clean_school_types          = function(df, ...) df,
+    setup_vaxview_data          = function(...) data.frame(),
+    download_nces_directories   = function(...) list(ccd = data.frame(), pss = NULL),
+    .download_ccd_k_enrollment  = function(...) stop("offline")
+  )
+  out <- suppressWarnings(suppressMessages(utils::capture.output(
+    res <- download_agnostic_data("md", "Maryland", tmp, tmp,
+                                  nces_dir = file.path(tmp, "nces")))))
+  expect_named(res$nces_dat, c("ccd", "pss", "k_enrollment"))
+  expect_null(res$nces_dat$k_enrollment)
+})
+
+test_that("the kindergarten URL uses the API's grade-k path", {
+  expect_match(sprintf(.ccd_kenroll_url, 2020L, 24L), "/enrollment/2020/grade-k/\\?fips=24$")
+})

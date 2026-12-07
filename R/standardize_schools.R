@@ -681,7 +681,14 @@ standardize_schools <- function(state_id,
       attach_enrollment(school_vax_joined, state_id, nces_dir),
       error = function(e) {
         warning("Could not attach NCES kindergarten enrollment: ", conditionMessage(e),
-                call. = FALSE)
+                "; nces_k_enrollment will be NA.", call. = FALSE)
+        # Same shape as a failed download inside attach_enrollment(): the
+        # column is always there when an NCES folder is given.
+        school_vax_joined$nces_k_enrollment <- NA_integer_
+        if ("total_k_students" %in% names(school_vax_joined)) {
+          school_vax_joined <- dplyr::relocate(school_vax_joined, "nces_k_enrollment",
+                                               .after = "total_k_students")
+        }
         school_vax_joined
       })
   }

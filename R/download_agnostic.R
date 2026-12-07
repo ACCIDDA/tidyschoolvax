@@ -29,7 +29,8 @@
 #'     \item{greatschools_dat}{Data frame of GreatSchools school listings.}
 #'     \item{vaxview_dat}{Data frame of combined CDC VaxView vaccination data.}
 #'     \item{nces_dat}{List of the NCES \code{ccd} and \code{pss}
-#'       directories and \code{k_enrollment} (CCD kindergarten counts), or
+#'       directories and \code{k_enrollment} (CCD kindergarten counts;
+#'       \code{NULL} if that download failed with no saved copy), or
 #'       \code{NULL} when \code{nces_dir} is \code{NULL} or the directory
 #'       download failed.}
 #'   }
@@ -108,7 +109,10 @@ download_agnostic_data <- function(state,
         toupper(state), "...\n")
     nces_dat <- download_nces_directories(state, nces_dir)
     k_enrollment <- download_nces_k_enrollment(state, nces_dir)
-    if (!is.null(nces_dat)) nces_dat$k_enrollment <- k_enrollment
+    # Rebuilt rather than `$<-`, which would drop k_enrollment when it is NULL.
+    if (!is.null(nces_dat)) {
+      nces_dat <- list(ccd = nces_dat$ccd, pss = nces_dat$pss, k_enrollment = k_enrollment)
+    }
   }
 
   invisible(list(greatschools_dat = greatschools_dat, vaxview_dat = vaxview_dat,
