@@ -39,6 +39,12 @@ test_that("\"nces\" uses that row's NCES count, and applies to every vaccine typ
   expect_equal(out$nces_k_enrollment, c(42L, 41L, 52L, 52L, NA))   # untouched
 })
 
+test_that("override years can mix plain years and school years", {
+  ov <- data.frame(school_id = c(1, 2), year = c(2017, "2017-2018"), enrollment = c(45, 60))
+  out <- suppressMessages(sk_override(ov))
+  expect_equal(out$enrollment, c(45L, 40L, 60L, 60L, NA))
+})
+
 test_that("a count can fill a row the state left blank", {
   out <- suppressMessages(sk_override(data.frame(school_id = 3, year = 2017, enrollment = 20)))
   expect_equal(out$enrollment[5], 20L)
@@ -118,6 +124,16 @@ test_that("flagged enrollment rows show the NCES count and the ratio to it", {
   res2 <- suppressWarnings(suppressMessages(
     dqa_check_enrollment_deviation(flag_fixture(), state_dir = tmp, threshold = 1)))
   expect_true("enrollment_to_nces" %in% names(res2$flagged))
+})
+
+test_that("a manual override set to the NCES count gets no ratio; a state count equal to it does", {
+  d <- flag_fixture()
+  d$enrollment_source[d$school_id == 2 & d$year == 2019] <- "manual"
+  d$enrollment[d$school_id == 2 & d$year == 2019] <- 248     # = NCES, via "nces"
+  d$nces_k_enrollment[d$school_id == 1 & d$year == 2019] <- 500  # state agrees with NCES
+  out <- .add_nces_comparison(d)
+  expect_true(is.na(out$enrollment_to_nces[out$school_id == 2 & out$year == 2019]))
+  expect_equal(out$enrollment_to_nces[out$school_id == 1 & out$year == 2019], 1)
 })
 
 test_that("the flag warning counts rows by enrollment source", {

@@ -325,7 +325,11 @@ standardize_kinder_format <- function(
          paste(need, collapse = ", "), ".", call. = FALSE)
   }
   ov_id   <- suppressWarnings(as.integer(as.character(overrides$school_id)))
-  ov_year <- to_year(overrides$year)
+  # One value at a time: to_year() reads a school year ("2017-2018") only
+  # when no value in its input is a plain year, so c(2017, "2018-2019")
+  # would lose the second.
+  ov_year <- vapply(as.character(overrides$year), function(y) as.integer(to_year(y)),
+                    integer(1), USE.NAMES = FALSE)
   ov_val  <- trimws(as.character(overrides$enrollment))
   use_nces <- !is.na(ov_val) & tolower(ov_val) == "nces"
   ov_num   <- to_int(ifelse(use_nces, NA_character_, ov_val))
@@ -1178,8 +1182,8 @@ dqa_check_extreme_outliers <- function(df,
 #'
 #' Adds \code{enrollment_to_nces} (enrollment / \code{nces_k_enrollment}) when
 #' the data has NCES counts.  Rows whose enrollment is the NCES count
-#' (\code{enrollment_source == "nces_ccd"}) get \code{NA}: comparing a count
-#' with itself says nothing.
+#' (\code{enrollment_source == "nces_ccd"}, or a manual override set to the
+#' NCES count) get \code{NA}: comparing a count with itself says nothing.
 #' @param df Flagged rows.
 #' @return \code{df}, with \code{enrollment_to_nces} when possible.
 #' @keywords internal
@@ -1192,6 +1196,13 @@ dqa_check_extreme_outliers <- function(df,
     rep(TRUE, nrow(df))
   }
   nces <- as.numeric(df$nces_k_enrollment)
+  # A manual override set to the NCES count is the NCES count too. (A state
+  # count that happens to equal NCES keeps its ratio of 1: that agreement is
+  # the point of the comparison.)
+  if ("enrollment_source" %in% names(df)) {
+    own <- own & !(df$enrollment_source %in% "manual" & !is.na(nces) &
+                     df$enrollment %in% nces)
+  }
   df$enrollment_to_nces <- ifelse(own & !is.na(nces) & nces > 0,
                                   round(df$enrollment / nces, 2), NA_real_)
   df
@@ -1675,10 +1686,13 @@ run_final_formatting <- function(state,
   readr::write_csv(years_all, file.path(clean_data_dir, "cleaned_data_years_by_school.csv"))
 
   sources_all <- summarise_enrollment_sources(cleaned_all)
+  sources_all_paths <- file.path(clean_data_dir,
+                                 paste0("cleaned_data_enrollment_sources_all_types", c(".rds", ".csv")))
   if (!is.null(sources_all)) {
-    saveRDS(sources_all, file.path(clean_data_dir, "cleaned_data_enrollment_sources_all_types.rds"))
-    readr::write_csv(sources_all,
-                     file.path(clean_data_dir, "cleaned_data_enrollment_sources_all_types.csv"))
+    saveRDS(sources_all, sources_all_paths[1])
+    readr::write_csv(sources_all, sources_all_paths[2])
+  } else {
+    unlink(sources_all_paths)
   }
 
   invisible(list(by_type = by_type, cleaned_data_all_types = cleaned_all,
@@ -2102,6 +2116,9 @@ summarise_years_by_school <- function(cleaned_data, vaccine_type = NULL) {
     message("Enrollment source (rows): ",
             paste(names(src_tab), as.integer(src_tab), sep = " ", collapse = "; "),
             ". By year: cleaned_data_enrollment_sources.csv")
+  } else {
+    # Don't leave an earlier run's table behind in a reused folder.
+    unlink(file.path(clean_data_dir, paste0("cleaned_data_enrollment_sources", c(".rds", ".csv"))))
   }
   
   # ---- PART 4: Additional flagging DQA checks ---------------------------------

@@ -398,6 +398,18 @@ test_that("step 4 on data without the new columns writes no source table", {
   expect_false(file.exists(file.path(d$clean, "cleaned_data_enrollment_sources.csv")))
 })
 
+test_that("a rerun without enrollment_source removes the earlier source table", {
+  step03 <- make_step03("mmr"); step03$enrollment_source <- "state"
+  d <- setup_final_format(step03)
+  run_ff(d, "mmr")
+  expect_true(file.exists(file.path(d$clean, "cleaned_data_enrollment_sources.csv")))
+  step03$enrollment_source <- NULL
+  saveRDS(step03, file.path(d$temp, "kinder_vaccination_clean_03.rds"))
+  run_ff(d, "mmr")
+  expect_false(file.exists(file.path(d$clean, "cleaned_data_enrollment_sources.csv")))
+  expect_false(file.exists(file.path(d$clean, "cleaned_data_enrollment_sources.rds")))
+})
+
 test_that("several types get a stacked source table", {
   step03 <- make_step03()
   step03$enrollment_source <- "state"
