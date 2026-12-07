@@ -297,14 +297,18 @@ dplyr::left_join(
 #     `exempt_rate_col` for a combined exemption rate) instead of
 #     `current_col` / `total_exempt_col`. Counts are then rate x enrollment.
 #     Rates must be proportions (0-1); convert percentages first.
-#   - `denominator` chooses the enrollment: "state" (default, the state's own
-#     counts), "nces" (NCES kindergarten counts from step 2, for states with no
-#     counts; check step 2's NCES links first), or "state_then_nces" (state
-#     counts, with NCES filling the gaps). The output records the source of
-#     each row in `enrollment_source` ("nces_ccd" for public schools,
-#     "nces_pss" for private ones). NCES counts private schools only every
-#     other year (PSS editions 2013-14, 2015-16, ...), so with "nces" private
-#     schools have no enrollment in the years between.
+#   - `denominator` chooses the enrollment (see "Choosing a denominator
+#     source" in the package README):
+#       "state"           (default) the state reports counts, or another state
+#                         source has them (join it above)
+#       "state_then_nces" state counts with gaps; NCES fills only those rows
+#       "nces"            the state reports rates and nothing else
+#     The NCES counts were added in step 2 (`nces_k_enrollment`). Each row's
+#     source is recorded in `enrollment_source` ("state", "nces_ccd" public,
+#     "nces_pss" private, "manual"). NCES has no count for the newest years
+#     (CCD lags 1-2 years) or for private schools in PSS off-years (it is
+#     biennial: 2013-14, 2015-16, ...); those rows have no enrollment. With
+#     "nces", check step 2's NCES links first (nces_id in _02).
 #
 # Enrollment fixes: step 4 flags enrollment outliers (deviation >100% from a
 # school's mean; >=10x its median) and shows the NCES count beside each one.

@@ -131,6 +131,55 @@ step 3, e.g. `data.frame(school_id = 123, year = 2017, enrollment = "nces")` or 
 
 See `vignette("preprocessing-orchestration", package = "tidyschoolvax")` for a complete, annotated walkthrough.
 
+## Choosing a denominator source
+
+Coverage needs a kindergarten count (the denominator) for every school and year. Step 3's
+`standardize_kinder_format()` picks where it comes from with `denominator`, and records the choice
+per row in `enrollment_source`:
+
+| `enrollment_source` | Count from |
+|---|---|
+| `state` | the state's own data (`enrollment_col`) |
+| `nces_ccd` | NCES Common Core of Data: kindergarten membership, public schools |
+| `nces_pss` | NCES Private School Survey: kindergarten enrollment (item P160), private schools |
+| `manual` | a per-school fix passed as `enrollment_overrides` |
+
+Step 2 adds the NCES count to every record it links to an NCES school (`nces_k_enrollment`, via
+`attach_enrollment()`), whatever denominator you choose, so it is always available to compare.
+
+**Which to use:**
+
+- **The state reports counts** (e.g. MD): keep the default, `denominator = "state"`. NCES is then a
+  cross-check: step 4 shows the NCES count beside every enrollment it flags.
+- **The state reports counts with gaps** (suppressed small schools, a missing year): use
+  `"state_then_nces"`. State counts are kept; NCES fills only the rows the state left empty.
+- **The state reports rates, and another state source has enrollment** (e.g. MA, whose DESE
+  kindergarten reports are joined in step 3): pass `rate_col` (and `exempt_rate_col` for a combined
+  exemption rate) with `"state"` or `"state_then_nces"`. Counts are then rate × enrollment.
+- **The state reports rates and nothing else:** use `denominator = "nces"` with `rate_col`. No
+  `enrollment_col` is needed.
+
+**What NCES can and can't give you:**
+
+- **Years.** CCD is released one to two years after the school year, so the newest years have no
+  public-school count. PSS is biennial (2013-14, 2015-16, ...), so private schools have no count in
+  the years between. Neither is filled from a neighbouring year: those rows have no enrollment, and
+  step 4 leaves them out (`missing_enrollment` in `cleaned_data_excluded_rows`).
+- **Links.** A record gets an NCES count only if step 2 linked its school to an NCES school; check
+  how many did (`nces_id` in `kinder_vaccination_clean_02`). If the vaccination records report a
+  town, step 2's town check keeps same-named schools in different towns apart (`town_check`,
+  on by default). Without a town, review links for generic names (Center, Memorial, St. Mary)
+  before relying on `"nces"`.
+- **Agreement with state counts** (one-time checks): MA public schools matched DESE exactly for
+  99.6% of school-years; MA private schools matched DESE's non-public report exactly for 84% of
+  schools (93% within 10%); MD matched MDH's survey enrollment within 5% for 86%. Different agencies
+  count at different times of year, so small differences are expected.
+
+**Checking the result:** `cleaned_data_enrollment_sources` (step 4) gives rows, schools and
+enrollment by year and source. To fix one school-year's count, pass
+`enrollment_overrides = data.frame(school_id, year, enrollment)` to `standardize_kinder_format()`,
+with a number or `"nces"`; it is applied before rates become counts, and recorded as `manual`.
+
 ## Key Functions
 
 ### Path Setup

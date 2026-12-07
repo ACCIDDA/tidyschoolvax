@@ -197,6 +197,10 @@ check_expected_files(
 # State-Specific Fixes
 
 Apply any state-specific data cleaning rules before final formatting.
+This is also where the state's script chooses the enrollment denominator
+(`denominator` in `standardize_kinder_format()`): the state's counts, NCES
+counts, or the state's with NCES filling the gaps. See "Choosing a
+denominator source" in the package README.
 
 ```{r step-3-state-cleaning}
 cat("Step 3: State-specific data cleaning...\n")
