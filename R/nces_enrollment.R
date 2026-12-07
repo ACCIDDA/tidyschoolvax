@@ -16,10 +16,11 @@
 # ==============================================================================
 
 
-# Urban Institute Education Data API, CCD membership by grade. grade-0 is
-# kindergarten; with no race/sex in the URL the rows are school totals
+# Urban Institute Education Data API, CCD membership by grade. grade-k is
+# kindergarten (the path Urban's own educationdata package builds; rows carry
+# grade = 0); with no race/sex in the URL the rows are school totals
 # (race = 99, sex = 99).
-.ccd_kenroll_url <- "https://educationdata.urban.org/api/v1/schools/ccd/enrollment/%d/grade-0/?fips=%s"
+.ccd_kenroll_url <- "https://educationdata.urban.org/api/v1/schools/ccd/enrollment/%d/grade-k/?fips=%s"
 
 
 #' Download NCES kindergarten enrollment for a state
@@ -67,7 +68,7 @@ download_nces_k_enrollment <- function(state_abbr, nces_dir, max_age_days = 180,
   first_year <- min(first_year, .nces_first_coord_year)
   path <- .nces_k_enrollment_path(nces_dir, state_abbr)
 
-  cached <- if (file.exists(path)) readRDS(path) else NULL
+  cached <- .read_k_enrollment_cache(path)
   usable <- !is.null(cached) && !refresh && {
     age <- as.numeric(difftime(Sys.time(), attr(cached, "downloaded_at"), units = "days"))
     covers <- !is.null(attr(cached, "first_year")) && attr(cached, "first_year") <= first_year
@@ -91,6 +92,22 @@ download_nces_k_enrollment <- function(state_abbr, nces_dir, max_age_days = 180,
   message(sprintf("NCES kindergarten enrollment for %s: %d school-years, %d-%d (in %s).",
                   state_abbr, nrow(fresh), min(fresh$year), max(fresh$year), nces_dir))
   invisible(fresh)
+}
+
+# Internal: the saved enrollment file, or NULL (with a warning) when it can't
+# be read or isn't an enrollment table, so a damaged file is downloaded again
+# instead of failing step 2.
+.read_k_enrollment_cache <- function(path) {
+  if (!file.exists(path)) return(NULL)
+  x <- tryCatch(readRDS(path), error = function(e) e)
+  ok <- is.data.frame(x) && all(c("year", "ncessch", "k_enrollment") %in% names(x))
+  if (!ok) {
+    warning("Ignoring unreadable NCES kindergarten enrollment file ", path,
+            if (inherits(x, "error")) paste0(" (", conditionMessage(x), ")"),
+            "; downloading again.", call. = FALSE)
+    return(NULL)
+  }
+  x
 }
 
 .nces_k_enrollment_path <- function(nces_dir, state_abbr) {

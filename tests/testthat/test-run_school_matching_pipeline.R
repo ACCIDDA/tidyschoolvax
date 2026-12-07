@@ -620,3 +620,35 @@ test_that(".run_school_matching_pipeline() adds nces_k_enrollment when given an 
   # Without an NCES folder (use_nces = FALSE) the output is as before.
   expect_false("nces_k_enrollment" %in% names(run(NULL)))
 })
+
+test_that(".run_school_matching_pipeline() still adds an NA nces_k_enrollment if attaching errors", {
+  tmp <- tempfile("pipeline_enrollment_err_"); dir.create(tmp)
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+  geo_dir    <- file.path(tmp, "geo");    dir.create(geo_dir)
+  review_dir <- file.path(tmp, "review"); dir.create(review_dir)
+  temp_dir   <- file.path(tmp, "temp");   dir.create(temp_dir)
+  write_geocode_cache(geo_dir)
+  local_mocked_bindings(attach_enrollment = function(...) stop("malformed"))
+
+  warns <- character()
+  result <- withCallingHandlers(
+    suppressMessages(.run_school_matching_pipeline(
+      greatschools_dat = make_gs(), doe_dat = make_doe(), kinder_dat = make_kinder(),
+      kinder_has_addr = FALSE, other_dat = NULL, state_id = "md",
+      state_geo_dir = geo_dir, temp_data_dir = temp_dir,
+      state_dir = dirname(review_dir), review_dir = review_dir,
+      google_api_key = "unused-in-this-test", addr_source_pref = "greatschools",
+      nces_dir = file.path(tmp, "nces")
+    )),
+    warning = function(w) {
+      warns <<- c(warns, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    })
+  expect_true(any(grepl("Could not attach NCES kindergarten enrollment: malformed", warns)))
+  expect_type(result$nces_k_enrollment, "integer")
+  expect_true(all(is.na(result$nces_k_enrollment)))
+  if ("total_k_students" %in% names(result)) {
+    expect_equal(match("nces_k_enrollment", names(result)),
+                 match("total_k_students", names(result)) + 1L)
+  }
+})

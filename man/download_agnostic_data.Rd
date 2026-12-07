@@ -37,7 +37,8 @@ Invisibly returns a list with three elements:
     \item{greatschools_dat}{Data frame of GreatSchools school listings.}
     \item{vaxview_dat}{Data frame of combined CDC VaxView vaccination data.}
     \item{nces_dat}{List of the NCES \code{ccd} and \code{pss}
-      directories and \code{k_enrollment} (CCD kindergarten counts), or
+      directories and \code{k_enrollment} (CCD kindergarten counts;
+      \code{NULL} if that download failed with no saved copy), or
       \code{NULL} when \code{nces_dir} is \code{NULL} or the directory
       download failed.}
   }
