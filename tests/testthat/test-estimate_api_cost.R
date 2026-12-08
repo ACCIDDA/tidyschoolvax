@@ -284,3 +284,39 @@ test_that("use_cache = FALSE leaves the existing caches out of the sandbox", {
   expect_false(seen$cache); expect_true(seen$nces)     # NCES is public data, kept
   expect_equal(sum(e$requests_expected), 0)
 })
+
+test_that("geocoding sends only the query, so leftover Google columns don't collide", {
+  start_api_log(state = "xx")
+  seen <- NULL
+  testthat::local_mocked_bindings(
+    geocode = function(.tbl, ...) {
+      seen <<- names(.tbl)
+      # what Google's full results look like
+      .tbl$lat_temp <- 41; .tbl$lon_temp <- -81
+      .tbl$place_id <- "ChIJ_new"; .tbl$formatted_address <- "1 Main St, Town, XX 12345, USA"
+      .tbl$address_components <- list(NULL); .tbl$types <- list("school")
+      .tbl$geometry.location.lat <- 41
+      .tbl
+    },
+    .package = "tidygeocoder"
+  )
+  chunk <- rbind(geo_row("School A", "1 main st"), geo_row("School B", "2 oak ave"))
+  # Columns an earlier run left behind (from the cache), as in real chunks
+  chunk$address_components <- list(NULL, NULL); chunk$types <- list("x", "y")
+  chunk$geometry.location.lat <- c(1, 2)
+  expect_no_message(out <- geocode_chunk_step2(chunk, google_api_key = "unused"),
+                    message = "New names")
+  expect_setequal(seen, c(".geo_row", "query"))
+  expect_false(any(grepl("\\.\\.\\.[0-9]+$", names(out))))
+  expect_true(all(out$place_id == "ChIJ_new"))
+  expect_equal(out$lat, c(41, 41))
+})
+
+test_that("unused Google result columns are recognised for the cache", {
+  nms <- c("school_name", "lat", "lon", "place_id", "formatted_address", "geo_source",
+           "address_components", "types", "geometry.location.lat", "plus_code.global_code",
+           "partial_match", "place_id...13", "geometry.viewport.northeast.lng...24")
+  expect_setequal(.unused_google_cols(nms),
+                  c("address_components", "types", "geometry.location.lat", "plus_code.global_code",
+                    "partial_match", "place_id...13", "geometry.viewport.northeast.lng...24"))
+})

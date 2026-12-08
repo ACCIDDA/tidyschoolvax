@@ -110,6 +110,46 @@ consolidate_api_cols <- function(df, col_name) {
   df[, !names(df) %in% extra_cols, drop = FALSE]
 }
 
+# Internal: geocode `df$query` with Google and return `df` with four new
+# columns -- lat_temp, lon_temp, place_id_google, formatted_address_google.
+# Only the query is sent to tidygeocoder: handing it the whole table, which
+# can already hold Google result columns (address_components, types,
+# geometry.*, ...) from earlier runs, made it add a second copy of each, and R
+# renamed both with ...N suffixes ("New names:" messages; and caches that grew
+# by hundreds of columns). Only these four fields are used anywhere.
+.google_geocode <- function(df) {
+  q <- tibble::tibble(.geo_row = seq_len(nrow(df)), query = df$query)
+  res <- tidygeocoder::geocode(q, address = query, method = "google",
+                               lat = lat_temp, long = lon_temp, full_results = TRUE)
+  res <- consolidate_api_cols(res, "place_id")
+  res <- consolidate_api_cols(res, "formatted_address")
+  pick <- function(col) {
+    if (col %in% names(res)) res[[col]][match(seq_len(nrow(df)), res$.geo_row)] else NA_character_
+  }
+  df$lat_temp <- as.numeric(pick("lat_temp"))
+  df$lon_temp <- as.numeric(pick("lon_temp"))
+  df$place_id_google          <- as.character(pick("place_id"))
+  df$formatted_address_google <- as.character(pick("formatted_address"))
+  df
+}
+
+# Internal: names of Google geocoding result columns the package doesn't use
+# (and their ...N copies), dropped before the cache is saved.
+.unused_google_cols <- function(nms) {
+  nms[grepl("^(address_components|types|geometry\\.|plus_code\\.|partial_match|postcode_localities|navigation_points)", nms) |
+        grepl("\\.\\.\\.[0-9]+$", nms)]
+}
+
+# Internal: merge .google_geocode()'s place_id and formatted_address into the
+# existing columns, keeping an existing value (as the old ...N consolidation did).
+.merge_google_ids <- function(df) {
+  for (col in c("place_id", "formatted_address")) {
+    new <- df[[paste0(col, "_google")]]
+    df[[col]] <- if (col %in% names(df)) dplyr::coalesce(as.character(df[[col]]), new) else new
+  }
+  df[, setdiff(names(df), c("place_id_google", "formatted_address_google")), drop = FALSE]
+}
+
 # ------------------------------------------------------------------------------
 # STEP 1: Load Cache and Merge
 # ------------------------------------------------------------------------------
@@ -361,19 +401,9 @@ geocode_chunk_step2 <- function(chunk_df, google_api_key) {
                                dplyr::coalesce(to_geocode$zip, "")))))
   }
 
-  geocoded <- to_geocode %>%
-    tidygeocoder::geocode(
-      address = query,
-      method = "google",
-      lat = lat_temp,
-      long = lon_temp,
-      full_results = TRUE
-    )
+  geocoded <- .google_geocode(to_geocode)
   .log_geocoding_calls(geocoded, "geocode_chunk_step2")
-
-  # Consolidate duplicate API columns (place_id...33, formatted_address...34, etc.)
-  geocoded <- consolidate_api_cols(geocoded, "place_id")
-  geocoded <- consolidate_api_cols(geocoded, "formatted_address")
+  geocoded <- .merge_google_ids(geocoded)
 
   geocoded <- geocoded %>%
     dplyr::mutate(
@@ -444,19 +474,9 @@ geocode_chunk_step3 <- function(chunk_df, google_api_key) {
                              place_key = to_geocode$query))
   }
 
-  geocoded <- to_geocode %>%
-    tidygeocoder::geocode(
-      address = query,
-      method = "google",
-      lat = lat_temp,
-      long = lon_temp,
-      full_results = TRUE
-    )
+  geocoded <- .google_geocode(to_geocode)
   .log_geocoding_calls(geocoded, "geocode_chunk_step3")
-
-  # Consolidate duplicate API columns (place_id...33, formatted_address...34, etc.)
-  geocoded <- consolidate_api_cols(geocoded, "place_id")
-  geocoded <- consolidate_api_cols(geocoded, "formatted_address")
+  geocoded <- .merge_google_ids(geocoded)
 
   geocoded <- geocoded %>%
     dplyr::mutate(
@@ -810,6 +830,11 @@ run_full_geocoding <- function(unique_schools, geo_dir, google_api_key,
         dplyr::distinct(dplyr::across(dplyr::all_of(key_cols)), .keep_all = TRUE)
     }
   }
+  # Keep the cache to the columns the package uses (older caches can carry
+  # hundreds of unused or ...N-suffixed Google columns).
+  results_to_save <- results_to_save[, setdiff(names(results_to_save),
+                                               .unused_google_cols(names(results_to_save))),
+                                     drop = FALSE]
   if (.api_dry_run()) {
     cat("Dry run: cache not written.\n")
   } else {
