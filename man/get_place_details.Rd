@@ -28,6 +28,10 @@ A named list with four elements:
     \code{"not_available"}.}
   \item{http_status}{Integer.  Google's HTTP status code, or
     \code{NA_integer_} when no response was received.}
+  \item{place_lat, place_lon}{Numeric.  The place's location, or
+    \code{NA_real_} when unavailable.  Saved in the status cache, so a
+    school's own coordinates can later be checked against its place's
+    (#71).}
 }
 }
 \description{
@@ -35,9 +39,10 @@ Calls the Places Details endpoint once with the given \code{place_id} and
 returns a list with the \code{business_status} string, the place's current
 \code{google_place_name} (Google's authoritative name for that physical
 location today — the mechanism used elsewhere in this package to detect
-when a school has been renamed), and a \code{status_reason} code
-explaining the outcome.  Requesting both fields in a single call keeps API
-usage the same as the previous status-only lookup.
+when a school has been renamed), the place's own location, and a
+\code{status_reason} code explaining the outcome.  All are requested in one
+call, billed as Place Details Pro (for \code{businessStatus}); name and
+location are Essentials fields, so they add nothing to the cost.
 
 \code{get_business_status()} is a deprecated, status-only
   wrapper kept for backward compatibility; new code should call

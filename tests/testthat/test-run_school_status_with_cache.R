@@ -145,3 +145,29 @@ test_that("an old per-school cache is read, and pre-name caches are refreshed on
   run_status(data.frame(place_id = c("A", "B")), dir)
   expect_equal(sort(mock$calls()), c("A", "B"))
 })
+
+test_that("each place's location is saved in the cache, not added to the result (#71)", {
+  dir  <- local_status_env()
+  mock <- mock_place_details(list(
+    A = list(business_status = "OPERATIONAL", place_lat = 42.1, place_lon = -71.2)))
+  local_mocked_bindings(get_place_details = mock$fn)
+  out <- run_status(tibble::tibble(school_id = 1:2, place_id = c("A", "A"),
+                                   lat = c(42.1, 41.0), lon = c(-71.2, -70.0)), dir)
+  expect_equal(out$business_status, c("OPERATIONAL", "OPERATIONAL"))   # nothing is judged
+  expect_false(any(c("place_lat", "place_lon") %in% names(out)))
+  cached <- readRDS(file.path(dir, "status_cache.rds"))
+  expect_equal(c(cached$place_lat, cached$place_lon), c(42.1, -71.2))
+})
+
+test_that("an older cache without locations is read and not re-queried", {
+  dir <- local_status_env()
+  saveRDS(tibble::tibble(place_id = "A", business_status = "OPERATIONAL",
+                         google_place_name = "A", status_reason = "success",
+                         business_source = "google"),
+          file.path(dir, "status_cache.rds"))
+  mock <- mock_place_details()
+  local_mocked_bindings(get_place_details = mock$fn)
+  out <- run_status(tibble::tibble(school_id = 1L, place_id = "A"), dir)
+  expect_equal(out$business_status, "OPERATIONAL")
+  expect_length(mock$calls(), 0)
+})

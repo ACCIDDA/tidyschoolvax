@@ -905,9 +905,10 @@ run_full_geocoding <- function(unique_schools, geo_dir, google_api_key,
 #' returns a list with the \code{business_status} string, the place's current
 #' \code{google_place_name} (Google's authoritative name for that physical
 #' location today — the mechanism used elsewhere in this package to detect
-#' when a school has been renamed), and a \code{status_reason} code
-#' explaining the outcome.  Requesting both fields in a single call keeps API
-#' usage the same as the previous status-only lookup.
+#' when a school has been renamed), the place's own location, and a
+#' \code{status_reason} code explaining the outcome.  All are requested in one
+#' call, billed as Place Details Pro (for \code{businessStatus}); name and
+#' location are Essentials fields, so they add nothing to the cost.
 #'
 #' @param place_id Character scalar.  Google Place ID.
 #' @param google_api_key Character scalar.  Google Places API key.
@@ -924,6 +925,10 @@ run_full_geocoding <- function(unique_schools, geo_dir, google_api_key,
 #'     \code{"not_available"}.}
 #'   \item{http_status}{Integer.  Google's HTTP status code, or
 #'     \code{NA_integer_} when no response was received.}
+#'   \item{place_lat, place_lon}{Numeric.  The place's location, or
+#'     \code{NA_real_} when unavailable.  Saved in the status cache, so a
+#'     school's own coordinates can later be checked against its place's
+#'     (#71).}
 #' }
 #' @keywords internal
 get_place_details <- function(place_id, google_api_key) {
@@ -948,7 +953,7 @@ get_place_details <- function(place_id, google_api_key) {
       url,
       httr::add_headers(
         "X-Goog-Api-Key"   = google_api_key,
-        "X-Goog-FieldMask" = "id,displayName,businessStatus"
+        "X-Goog-FieldMask" = "id,displayName,businessStatus,location"
       )
     ),
     error = function(e) NULL
@@ -981,7 +986,9 @@ get_place_details <- function(place_id, google_api_key) {
         business_status   = if (!is.null(json$businessStatus)) json$businessStatus else NA_character_,
         google_place_name = if (!is.null(json$displayName$text)) json$displayName$text else NA_character_,
         status_reason     = "success",
-        http_status       = code
+        http_status       = code,
+        place_lat         = if (!is.null(json$location$latitude)) as.numeric(json$location$latitude) else NA_real_,
+        place_lon         = if (!is.null(json$location$longitude)) as.numeric(json$location$longitude) else NA_real_
       )
     },
     error = function(e) NULL
@@ -1081,7 +1088,9 @@ run_school_status_with_cache <- function(df, geo_dir, google_api_key, nces_ref =
                                          places_qps = 8) {
   status_path <- .geocoding_cache_paths(geo_dir)[["status"]]
   status_cols <- c("business_status", "google_place_name", "status_reason", "business_source")
+  loc_cols    <- c("place_lat", "place_lon")
   df <- df %>% dplyr::mutate(orig_sort_id = dplyr::row_number())
+  df <- df[, setdiff(names(df), loc_cols), drop = FALSE]
 
   # ── Merge from cache ───────────────────────────────────────────────────────
   status_cache <- .read_status_cache(status_path)
@@ -1101,7 +1110,6 @@ run_school_status_with_cache <- function(df, geo_dir, google_api_key, nces_ref =
   }
   df <- df %>% dplyr::select(-dplyr::all_of(paste0(status_cols, ".cache")))
   has_id <- !is.na(df$place_id) & df$place_id != ""
-
   # ── NCES first: schools NCES covers never go to Google ─────────────────────
   # NCES wins over cached Google values so results don't depend on cache
   # history.
@@ -1142,6 +1150,9 @@ run_school_status_with_cache <- function(df, geo_dir, google_api_key, nces_ref =
     search_list <- .get_place_details_paced(ids_to_search, google_api_key, places_qps)
     results_df <- dplyr::bind_rows(lapply(search_list, tibble::as_tibble)) %>%
       dplyr::mutate(place_id = ids_to_search)
+    for (col in loc_cols) {
+      if (!col %in% names(results_df)) results_df[[col]] <- NA_real_
+    }
     failures <- .place_failure_codes(results_df)
     .log_api_calls("place_details_pro", "run_school_status_with_cache",
                    n_requests  = length(ids_to_search),
@@ -1175,11 +1186,11 @@ run_school_status_with_cache <- function(df, geo_dir, google_api_key, nces_ref =
         business_source   = dplyr::if_else(status_reason == "success", "google",
                                            business_source)
       ) %>%
-      dplyr::select(place_id, dplyr::all_of(status_cols))
+      dplyr::select(place_id, dplyr::all_of(c(status_cols, loc_cols)))
 
     update_idx <- match(df$place_id, new_status$place_id)
     matched <- !is.na(update_idx)
-    for (col in status_cols) {
+    for (col in c(status_cols, loc_cols)) {
       df[[col]][matched] <- dplyr::coalesce(
         new_status[[col]][update_idx[matched]],
         df[[col]][matched]
@@ -1198,7 +1209,7 @@ run_school_status_with_cache <- function(df, geo_dir, google_api_key, nces_ref =
 
   df %>%
     dplyr::arrange(orig_sort_id) %>%
-    dplyr::select(-orig_sort_id)
+    dplyr::select(-orig_sort_id, -dplyr::any_of(loc_cols))
 }
 
 # Status lookup outcomes that are final answers from Google and are never
@@ -1206,7 +1217,7 @@ run_school_status_with_cache <- function(df, geo_dir, google_api_key, nces_ref =
 .status_resolved_reasons <- c("success", "not_available")
 
 # Internal: read status_cache.rds as one row per place_id with the four
-# status columns. Accepts both the current place_id-keyed format and older
+# status columns and the place's location. Accepts both the current place_id-keyed format and older
 # caches that saved the whole per-school data frame.
 .read_status_cache <- function(status_path) {
   empty <- tibble::tibble(
@@ -1214,7 +1225,9 @@ run_school_status_with_cache <- function(df, geo_dir, google_api_key, nces_ref =
     business_status   = character(),
     google_place_name = character(),
     status_reason     = character(),
-    business_source   = character()
+    business_source   = character(),
+    place_lat         = numeric(),
+    place_lon         = numeric()
   )
   if (!file.exists(status_path)) return(empty)
 
@@ -1236,10 +1249,15 @@ run_school_status_with_cache <- function(df, geo_dir, google_api_key, nces_ref =
   if (!"business_source" %in% names(status_cache)) {
     status_cache$business_source <- NA_character_
   }
+  # Places cached before their location was requested have none (#71).
+  for (col in c("place_lat", "place_lon")) {
+    if (!col %in% names(status_cache)) status_cache[[col]] <- NA_real_
+  }
 
   status_cache %>%
     dplyr::select(place_id, business_status, google_place_name,
-                  status_reason, business_source) %>%
+                  status_reason, business_source, place_lat, place_lon) %>%
+    dplyr::mutate(place_lat = as.numeric(place_lat), place_lon = as.numeric(place_lon)) %>%
     dplyr::mutate(business_source = dplyr::coalesce(business_source, "cache")) %>%
     dplyr::filter(!is.na(place_id), place_id != "") %>%
     # Prefer a resolved row when an old per-school cache repeats a place_id.

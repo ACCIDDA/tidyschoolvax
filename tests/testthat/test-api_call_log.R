@@ -211,3 +211,19 @@ test_that("failed lookups are counted by cause in the message and the log", {
   start_api_log()
   expect_true(all(is.na(api_log_summary()$failure_codes)))
 })
+
+test_that("get_place_details asks for the place's location and returns it", {
+  mask <- NULL
+  local_mocked_bindings(
+    add_headers = function(...) { mask <<- list(...)[["X-Goog-FieldMask"]]; NULL },
+    GET = function(url, ...) { list(...); structure(list(status_code = 200L), class = "response") },
+    status_code = function(res) 200L,
+    content = function(...) list(businessStatus = "OPERATIONAL", displayName = list(text = "X"),
+                                 location = list(latitude = 42.1, longitude = -71.2)),
+    .package = "httr"
+  )
+  out <- get_place_details("p", "key")
+  expect_match(mask, "location")
+  expect_match(mask, "businessStatus")
+  expect_equal(c(out$place_lat, out$place_lon), c(42.1, -71.2))
+})
