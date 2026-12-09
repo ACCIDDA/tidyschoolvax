@@ -37,7 +37,8 @@ metres and their standardized names (\code{\link{standardized_school_name}})
 agree: Jaro-Winkler similarity of at least \code{min_name_sim}, or every
 word of the shorter name appearing in the longer one, when the shorter has
 a distinctive word ("Kennelly" and "E. B. Kennelly"; not just "Elementary
-School"). Every name
+School") and the longer one adds no word for another grade level
+("Martin School" is not "Manchester Preschool Center at Martin"). Every name
 NCES has listed for the school counts, so a renamed school still matches on
 its former name. A place may carry several candidate names (one row each,
 e.g. the source-data name and Google's name); the best-scoring pair of names

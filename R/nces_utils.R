@@ -285,7 +285,8 @@ load_nces_reference <- function(state_abbr, cache_dir, first_year = 2015,
 #' agree: Jaro-Winkler similarity of at least \code{min_name_sim}, or every
 #' word of the shorter name appearing in the longer one, when the shorter has
 #' a distinctive word ("Kennelly" and "E. B. Kennelly"; not just "Elementary
-#' School"). Every name
+#' School") and the longer one adds no word for another grade level
+#' ("Martin School" is not "Manchester Preschool Center at Martin"). Every name
 #' NCES has listed for the school counts, so a renamed school still matches on
 #' its former name. A place may carry several candidate names (one row each,
 #' e.g. the source-data name and Google's name); the best-scoring pair of names
@@ -369,7 +370,9 @@ match_places_to_nces <- function(places, nces_ref, max_dist_m = 300, min_name_si
 
 # Internal: TRUE where every word of the shorter name appears in the longer
 # one and the shorter name has at least one distinctive word (not just
-# "elementary school"), e.g. "kennelly" and "e b kennelly". Used by
+# "elementary school"), e.g. "kennelly" and "e b kennelly". The longer name
+# mustn't add a word for another grade level ("martin" is not "manchester
+# preschool center at martin", nor "martin middle"). Used by
 # match_places_to_nces() alongside Jaro-Winkler similarity.
 .nces_generic_words <- c(
   "elementary", "middle", "high", "school", "schools", "academy", "magnet", "charter",
@@ -377,6 +380,8 @@ match_places_to_nces <- function(places, nces_ref, max_dist_m = 300, min_name_si
   "learning", "center", "centre", "program", "public", "preparatory", "prep", "k", "pk",
   "pre", "preschool", "kindergarten", "the", "of", "and", "at", "for", "in"
 )
+.nces_level_words <- c("preschool", "pre", "pk", "early", "childhood", "middle", "high",
+                       "intermediate", "junior", "senior", "upper")
 .names_nested <- function(a, b) {
   ta <- strsplit(dplyr::coalesce(a, ""), " ", fixed = TRUE)
   tb <- strsplit(dplyr::coalesce(b, ""), " ", fixed = TRUE)
@@ -385,7 +390,8 @@ match_places_to_nces <- function(places, nces_ref, max_dist_m = 300, min_name_si
     if (length(x) == 0 || length(y) == 0) return(FALSE)
     short <- if (length(x) <= length(y)) x else y
     long  <- if (length(x) <= length(y)) y else x
-    all(short %in% long) && any(!short %in% .nces_generic_words)
+    all(short %in% long) && any(!short %in% .nces_generic_words) &&
+      !any(setdiff(long, short) %in% .nces_level_words)
   }, ta, tb, USE.NAMES = FALSE)
 }
 

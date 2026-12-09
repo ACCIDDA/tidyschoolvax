@@ -168,6 +168,11 @@ test_that("names with added initials or first names still agree (CT cases)", {
                              c("washington elementary", "washington elementary", "john adams")),
                c(FALSE, FALSE, FALSE))
   expect_false(.names_nested(NA, "pine"))
+  # Nor does a longer name for another grade level (CT: Martin School, Manchester).
+  expect_equal(.names_nested(c("martin", "martin", "rawson"),
+                             c("manchester preschool center at martin", "martin middle",
+                               "rawson elementary")),
+               c(FALSE, FALSE, TRUE))
 
   # A place carrying several spellings of one school now matches it...
   kennelly <- tibble::tibble(place_id = "k", lat = 39.1, lon = -76.1,
