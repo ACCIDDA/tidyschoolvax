@@ -123,7 +123,7 @@ school and vaccine type, a column per year, flags for duplicate and missing year
 `summarise_years_by_school()`).
 
 When step 3 recorded where each enrollment came from (`enrollment_source`: `state`, `nces_ccd`,
-`nces_pss` or `manual`), `cleaned_data` keeps it with `nces_k_enrollment`, and `cleaned_data_enrollment_sources`
+`nces_pss`, `nces_pss_imputed` or `manual`), `cleaned_data` keeps it with `nces_k_enrollment`, and `cleaned_data_enrollment_sources`
 tabulates rows and enrollment by year and source (`summarise_enrollment_sources()`). The enrollment
 deviation and extreme-outlier checks show the NCES count and `enrollment_to_nces` beside each flagged
 row. They only flag: to fix a count, pass `enrollment_overrides` to `standardize_kinder_format()` in
@@ -142,6 +142,7 @@ per row in `enrollment_source`:
 | `state` | the state's own data (`enrollment_col`) |
 | `nces_ccd` | NCES Common Core of Data: kindergarten membership, public schools |
 | `nces_pss` | NCES Private School Survey: kindergarten enrollment (item P160), private schools |
+| `nces_pss_imputed` | a PSS count filled in for a year between editions (see below) |
 | `manual` | a per-school fix passed as `enrollment_overrides` |
 
 Step 2 adds the NCES count to every record it links to an NCES school (`nces_k_enrollment`, via
@@ -162,9 +163,13 @@ Step 2 adds the NCES count to every record it links to an NCES school (`nces_k_e
 **What NCES can and can't give you:**
 
 - **Years.** CCD is released one to two years after the school year, so the newest years have no
-  public-school count. PSS is biennial (2013-14, 2015-16, ...), so private schools have no count in
-  the years between. Neither is filled from a neighbouring year: those rows have no enrollment, and
-  step 4 leaves them out (`missing_enrollment` in `cleaned_data_excluded_rows`).
+  public-school count; they are not filled from an earlier year. PSS is biennial (2013-14, 2015-16,
+  ...), so for the years between editions a private school's count is filled in from the editions
+  on either side: their average (rounded to the nearest whole number) when both report
+  kindergarteners, the one that does when the other reports none, and the edition before for the
+  newest off-year until the next edition is out. These rows are labelled `nces_pss_imputed`. Rows
+  with no count have no enrollment, and step 4 leaves them out (`missing_enrollment` in
+  `cleaned_data_excluded_rows`).
 - **Links.** A record gets an NCES count only if step 2 linked its school to an NCES school; check
   how many did (`nces_id` in `kinder_vaccination_clean_02`). If the vaccination records report a
   town, step 2's town check keeps same-named schools in different towns apart (`town_check`,
@@ -203,7 +208,7 @@ with a number or `"nces"`; it is applied before rates become counts, and recorde
 | Function | Description |
 |---|---|
 | `standardize_schools()` | Match school names across sources, assign IDs, and geocode |
-| `attach_enrollment()` | Add the NCES kindergarten count for each record's school and year as `nces_k_enrollment`: CCD for public schools, PSS (biennial; off-years `NA`) for private ones (run by `standardize_schools()`; state counts are not replaced) |
+| `attach_enrollment()` | Add the NCES kindergarten count for each record's school and year as `nces_k_enrollment`: CCD for public schools, PSS for private ones (biennial; off-years filled from the neighbouring editions) (run by `standardize_schools()`; state counts are not replaced) |
 | `review_unmatched_schools()` | List the closest reference candidates for kindergarten schools that matched nothing, with a likely explanation (also written by `standardize_schools()` as `unmatched_school_review.csv`) |
 | `clean_kinder_data()` | Clean and standardize kindergarten vaccination data |
 | `clean_doe_data()` | Clean Department of Education school roster data |

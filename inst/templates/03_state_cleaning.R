@@ -305,9 +305,10 @@ dplyr::left_join(
 #       "nces"            the state reports rates and nothing else
 #     The NCES counts were added in step 2 (`nces_k_enrollment`). Each row's
 #     source is recorded in `enrollment_source` ("state", "nces_ccd" public,
-#     "nces_pss" private, "manual"). NCES has no count for the newest years
-#     (CCD lags 1-2 years) or for private schools in PSS off-years (it is
-#     biennial: 2013-14, 2015-16, ...); those rows have no enrollment. With
+#     "nces_pss" private, "nces_pss_imputed" private in a PSS off-year,
+#     "manual"). NCES has no public-school count for the newest years (CCD
+#     lags 1-2 years); those rows have no enrollment. PSS is biennial, so
+#     private schools' off-years are filled from the editions either side. With
 #     "nces", check step 2's NCES links first (nces_id in _02).
 #
 # Enrollment fixes: step 4 flags enrollment outliers (deviation >100% from a
