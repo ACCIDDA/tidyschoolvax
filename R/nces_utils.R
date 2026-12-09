@@ -293,8 +293,10 @@ load_nces_reference <- function(state_abbr, cache_dir, first_year = 2015,
 #' school: a county-level result or a district office address can carry many
 #' different schools, and a match for one of them says nothing about the rest.
 #' When several NCES schools
-#' qualify, one with a known open status is preferred (a new school on the
-#' site of a closed one), then the most similar name, then the nearest.
+#' qualify, ones whose names pass the similarity test come before ones whose
+#' names only nest, then one with a known open status is preferred (a new
+#' school on the site of a closed one), then the most similar name, then the
+#' nearest.
 #'
 #' @param places Data frame with \code{place_id}, \code{lat}, \code{lon},
 #'   and \code{name}; may contain several rows per \code{place_id}.
@@ -355,7 +357,11 @@ match_places_to_nces <- function(places, nces_ref, max_dist_m = 300, min_name_si
     dplyr::group_by(place_id, nces_id) %>%
     dplyr::filter(dplyr::n_distinct(name_std) / n_names > min_name_share) %>%
     dplyr::ungroup() %>%
-    dplyr::arrange(place_id, dplyr::desc(business_status %in% "OPERATIONAL"),
+    # Names that pass the similarity test outrank ones that only nest: an
+    # open "Manchester Preschool Center at Martin" mustn't beat a closed-but-
+    # identical "Martin School". Then open schools, then name, then distance.
+    dplyr::arrange(place_id, dplyr::desc(name_sim >= min_name_sim),
+                   dplyr::desc(business_status %in% "OPERATIONAL"),
                    dplyr::desc(name_sim), dist_m) %>%
     dplyr::distinct(place_id, .keep_all = TRUE) %>%
     dplyr::select(dplyr::all_of(names(empty)))

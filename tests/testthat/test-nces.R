@@ -182,6 +182,18 @@ test_that("names with added initials or first names still agree (CT cases)", {
   expect_equal(nrow(match_places_to_nces(district, ref)), 0)
 })
 
+test_that("a similar name beats one that only nests, even if that school is open (CT Martin)", {
+  martin <- tibble::tibble(place_id = "m", lat = 39.1, lon = -76.1, name = "Martin School")
+  ref <- tibble::tibble(
+    nces_id = c("M1", "M2"), nces_source = "nces_ccd",
+    nces_name = c("Martin School", "Manchester Preschool Center at Martin"), nces_names = NA_character_,
+    business_status = c("CLOSED_PERMANENTLY", "OPERATIONAL"), lat = 39.1001, lon = -76.1001)
+  expect_equal(match_places_to_nces(martin, ref)$nces_id, "M1")
+  # With two similar names, the open one still wins (a new school on an old site).
+  ref$nces_name[2] <- "Martin Elementary School"
+  expect_equal(match_places_to_nces(martin, ref)$nces_id, "M2")
+})
+
 test_that("schools sharing a generic place go to Google rather than NCES", {
   geo_dir <- withr::local_tempdir()
   google_calls <- character()
