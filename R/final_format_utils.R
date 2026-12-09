@@ -91,7 +91,9 @@
 #' @return A \code{data.table} with canonical column names, plus
 #'   \code{enrollment_source}: \code{"state"}, \code{"nces_ccd"} (public
 #'   school, NCES CCD), \code{"nces_pss"} (private school, NCES PSS; read from
-#'   \code{nces_source} when \code{df} has it) or \code{"manual"} for each
+#'   \code{nces_source} when \code{df} has it), \code{"nces_pss_imputed"}
+#'   (a PSS count filled in for an off-year; \code{nces_k_imputed}) or
+#'   \code{"manual"} for each
 #'   row's \code{enrollment} (\code{NA} where there is none), and \code{nces_k_enrollment} when \code{nces_enrollment_col}
 #'   is in \code{df}.
 #'
@@ -224,6 +226,10 @@ standardize_kinder_format <- function(
     ifelse(df$nces_source %in% "nces_pss", "nces_pss", "nces_ccd")
   } else {
     rep("nces_ccd", n_rows)
+  }
+  # PSS counts filled in for an off-year (attach_enrollment()'s nces_k_imputed)
+  if ("nces_k_imputed" %in% names(df)) {
+    nces_label[nces_label == "nces_pss" & df$nces_k_imputed %in% TRUE] <- "nces_pss_imputed"
   }
   enrollment_source <- dplyr::case_when(
     is.na(enrollment)                        ~ NA_character_,
@@ -1207,7 +1213,7 @@ dqa_check_extreme_outliers <- function(df,
 .add_nces_comparison <- function(df) {
   if (!"nces_k_enrollment" %in% names(df)) return(df)
   own <- if ("enrollment_source" %in% names(df)) {
-    !df$enrollment_source %in% c("nces_ccd", "nces_pss")
+    !df$enrollment_source %in% c("nces_ccd", "nces_pss", "nces_pss_imputed")
   } else {
     rep(TRUE, nrow(df))
   }

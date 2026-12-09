@@ -27,9 +27,11 @@ is missing or stale (see \code{\link{download_nces_k_enrollment}}).}
 counts, to the NCES directory download.}
 }
 \value{
-\code{df} with an integer \code{nces_k_enrollment} column, placed
-  after \code{total_k_students} when that column exists.  If the
-  enrollment can't be loaded, the column is all \code{NA}, with a warning.
+\code{df} with an integer \code{nces_k_enrollment} column and a
+  logical \code{nces_k_imputed} (TRUE for private-school counts filled in
+  for a PSS off-year), placed after \code{total_k_students} when that
+  column exists.  If the enrollment can't be loaded, the count is all
+  \code{NA}, with a warning.
 }
 \description{
 Adds \code{nces_k_enrollment}: the NCES kindergarten count for the record's
@@ -48,11 +50,18 @@ private-school counts are PSS item P160, kindergarten enrollment (not
 transitional kindergarten or transitional first grade), from the PSS
 directory step 1 saves (\code{\link{download_nces_directories}}).
 
-It is \code{NA} for schools without an NCES link, years NCES hasn't
-released yet, counts CCD reports as missing or suppressed, private schools
-without kindergarten, and PSS off-years: PSS is biennial (2013-14, 2015-16,
-...), so private schools have no count for 2014-15, 2016-17 and so on.
-Missing years are not filled from a neighbouring year.
+PSS is biennial (2013-14, 2015-16, ...), so for the years between
+editions a private school's count is filled in from the editions on either
+side: their average (rounded to the nearest whole number) when both report
+kindergarteners, the one that does when the other reports none or doesn't
+list the school, and the edition before for the newest off-year, until the
+next edition is out.  Filled-in rows are marked \code{nces_k_imputed =
+TRUE} (and become \code{enrollment_source = "nces_pss_imputed"} in step
+3).  Public-school (CCD) years are never filled.
+
+It is \code{NA} for schools without an NCES link, CCD years NCES hasn't
+released yet, counts CCD reports as missing or suppressed, and private
+schools reporting no kindergarteners in the editions around the year.
 
 \code{\link{standardize_schools}} runs this at the end of step 2, so
 \code{kinder_vaccination_clean_02} already has the column.  Running it on

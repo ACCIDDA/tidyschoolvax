@@ -90,7 +90,7 @@ test_that("attach_enrollment works without a state enrollment column", {
   df$total_k_students <- NULL
   out <- suppressMessages(attach_enrollment(df, "md", dir))
   expect_equal(out$nces_k_enrollment[1:3], c(50L, 55L, 20L))
-  expect_equal(names(out), c(names(df), "nces_k_enrollment"))
+  expect_equal(names(out), c(names(df), "nces_k_enrollment", "nces_k_imputed"))
 })
 
 test_that("attach_enrollment needs the step 2 NCES columns", {
@@ -247,9 +247,35 @@ test_that("private schools get PSS counts for edition years and NA in off-years"
     nces_source      = c("nces_pss", "nces_pss", "nces_pss", "nces_pss", "nces_ccd")
   )
   out <- suppressMessages(attach_enrollment(df, "md", dir))
-  # 2015-16 edition (file year 2016) -> 2015-16; 2016-17 is an off-year;
-  # P2 offers no kindergarten; the public school still gets its CCD count.
-  expect_equal(out$nces_k_enrollment, c(18L, NA, 22L, NA, 50L))
+  # 2015-16 edition (file year 2016) -> 2015-16; 2016-17 is an off-year,
+  # filled with the average of 18 and 22; P2 offers no kindergarten; the
+  # public school still gets its CCD count.
+  expect_equal(out$nces_k_enrollment, c(18L, 20L, 22L, NA, 50L))
+  expect_equal(out$nces_k_imputed, c(FALSE, TRUE, FALSE, FALSE, FALSE))
+  expect_equal(match("nces_k_imputed", names(out)), match("nces_k_enrollment", names(out)) + 1L)
+})
+
+test_that("PSS off-years are filled from the editions on either side", {
+  x <- tibble::tibble(
+    ppin = rep(c("avg", "half", "zero_after", "none_after", "both_zero", "gone"), each = 2),
+    year = rep(c(2021L, 2023L), 6),
+    k_enrollment = c(20L, 25L,   21L, 22L,   30L, 0L,   18L, NA,   0L, 0L,   40L, 41L))
+  x <- x[!(x$ppin == "gone" & x$year == 2023L), ]            # not in the later edition
+  out <- .impute_pss_off_years(x)
+  got <- function(id, y) out$k_enrollment[out$ppin == id & out$year == y]
+  expect_equal(got("avg", 2022L), 23L)          # (20 + 25) / 2 = 22.5 -> 23 (halves up)
+  expect_equal(got("half", 2022L), 22L)         # 21.5 -> 22
+  expect_equal(got("zero_after", 2022L), 30L)   # one side 0: the other
+  expect_equal(got("none_after", 2022L), 18L)   # one side no kindergarten: the other
+  expect_length(got("both_zero", 2022L), 0)     # neither: no row (NA)
+  expect_equal(got("gone", 2022L), 40L)         # not listed after: the edition before
+  # Newest off-year (no edition after yet): the edition before.
+  expect_equal(got("avg", 2024L), 25L)
+  expect_length(got("zero_after", 2024L), 0)
+  # Reported rows are unchanged and marked; nothing past one year after the last edition.
+  expect_equal(out$imputed[out$year %in% c(2021L, 2023L)], rep(FALSE, sum(out$year %in% c(2021L, 2023L))))
+  expect_true(all(out$imputed[out$year %in% c(2022L, 2024L)]))
+  expect_false(any(out$year > 2024L))
 })
 
 test_that("a PSS id isn't matched against CCD counts, or the reverse", {
@@ -272,6 +298,22 @@ test_that("if the PSS directory can't be loaded, public counts are still attache
   expect_warning(out <- suppressMessages(attach_enrollment(df, "md", dir)),
                  "private schools get no NCES count")
   expect_equal(out$nces_k_enrollment, c(NA, 50L))
+})
+
+test_that("filled-in PSS counts are labelled nces_pss_imputed in step 3", {
+  df <- data.frame(sid = 1:3, yr = "2024-2025", nces_k_enrollment = c(25L, 30L, 40L),
+                   nces_k_imputed = c(TRUE, FALSE, FALSE),
+                   nces_source = c("nces_pss", "nces_pss", "nces_ccd"),
+                   cur = 20L, med = NA_integer_, rel = NA_integer_)
+  out <- standardize_kinder_format(df, school_id_col = "sid", year_col = "yr", current_col = "cur",
+                                   med_exempt_col = "med", rel_exempt_col = "rel",
+                                   denominator = "nces")
+  expect_equal(out$enrollment_source, c("nces_pss_imputed", "nces_pss", "nces_ccd"))
+  expect_equal(out$enrollment, c(25L, 30L, 40L))
+  # ...and get no ratio in step 4, like other NCES-sourced rows.
+  r <- .add_nces_comparison(data.frame(enrollment = 25, enrollment_source = "nces_pss_imputed",
+                                       nces_k_enrollment = 25))
+  expect_true(is.na(r$enrollment_to_nces))
 })
 
 test_that("NCES counts for private schools are labelled nces_pss in step 3", {
