@@ -544,7 +544,9 @@ standardized_school_name <- function(name) {
     stringr::str_replace_all("(?<=\\b[a-z])\\.(?=[a-z]\\b)", "") %>%
     stringr::str_replace_all("\\b([kp]?\\d?)\\s*[-\u2013]\\s*(\\d+)\\b", "\\1-\\2") %>%
     stringr::str_replace_all("\\be\\.?s\\.?\\b", "elementary") %>%
-    stringr::str_replace_all("\\belm\\b", "elementary") %>%
+    # "elm" is "elementary" only at the end or before "school" ("Lincoln Elm
+    # School"); elsewhere it's a word ("Elm City", "Elm Street", "Elm Grove").
+    stringr::str_replace_all("\\belm\\b(?=\\s+sch|$)", "elementary") %>%
     stringr::str_replace_all("\\belem\\b", "elementary") %>%
     stringr::str_replace_all(
       "\\b(elemntary|elemantary|elemenatry|elementery|elementry|elememtary|elemen)\\b",
