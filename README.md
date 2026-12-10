@@ -122,6 +122,13 @@ out, with an `exclusion_reason` and its original values) and `cleaned_data_years
 school and vaccine type, a column per year, flags for duplicate and missing years; also available as
 `summarise_years_by_school()`).
 
+When step 3 recorded where each enrollment came from (`enrollment_source`: `state`, `nces_ccd` or
+`manual`), `cleaned_data` keeps it with `nces_k_enrollment`, and `cleaned_data_enrollment_sources`
+tabulates rows and enrollment by year and source (`summarise_enrollment_sources()`). The enrollment
+deviation and extreme-outlier checks show the NCES count and `enrollment_to_nces` beside each flagged
+row. They only flag: to fix a count, pass `enrollment_overrides` to `standardize_kinder_format()` in
+step 3, e.g. `data.frame(school_id = 123, year = 2017, enrollment = "nces")` or a number.
+
 See `vignette("preprocessing-orchestration", package = "tidyschoolvax")` for a complete, annotated walkthrough.
 
 ## Key Functions

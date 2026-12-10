@@ -72,7 +72,7 @@ test_that("a single vaccine type keeps the previous layout and behaviour", {
   res <- run_ff(d, "mmr")
 
   expect_named(res, c("kinder_dat", "obs", "locations", "obs_populations",
-                      "excluded_rows", "years_by_school"))
+                      "excluded_rows", "years_by_school", "enrollment_sources"))
   expect_true(file.exists(file.path(d$clean, "cleaned_data.rds")))
   expect_true(file.exists(file.path(d$out, "obs.rds")))
   # no per-type subfolders and no stacked file
@@ -93,7 +93,7 @@ test_that("several vaccine types run separately into subfolders", {
   res <- run_ff(d, c("mmr", "all_required"))
 
   expect_named(res, c("by_type", "cleaned_data_all_types", "excluded_rows_all_types",
-                      "years_by_school"))
+                      "years_by_school", "enrollment_sources_all_types"))
   expect_named(res$by_type, c("mmr", "all_required"))
   for (vt in c("mmr", "all_required")) {
     expect_true(file.exists(file.path(d$clean, vt, "cleaned_data.rds")))
@@ -368,4 +368,54 @@ test_that("years-by-school is written by run_final_formatting()", {
   expect_equal(sum(y$n_rows), 36L)
   expect_identical(y, res$years_by_school)
   expect_true(file.exists(file.path(d$clean, "mmr", "cleaned_data_years_by_school.rds")))
+})
+
+
+# ---- enrollment_source and nces_k_enrollment (item 7 of #61) --------------------
+
+test_that("step 4 keeps enrollment_source and nces_k_enrollment and writes the source table", {
+  step03 <- make_step03("mmr")
+  step03$enrollment_source <- ifelse(step03$school_id == 6, "nces_ccd", "state")
+  step03$nces_k_enrollment <- step03$enrollment + 1L
+  d <- setup_final_format(step03)
+  res <- run_ff(d, "mmr")
+
+  cleaned <- readRDS(file.path(d$clean, "cleaned_data.rds"))
+  expect_true(all(c("enrollment_source", "nces_k_enrollment") %in% names(cleaned)))
+  expect_type(cleaned$nces_k_enrollment, "integer")
+  expect_equal(sum(cleaned$enrollment_source == "nces_ccd"), 3L)
+
+  expect_true(file.exists(file.path(d$clean, "cleaned_data_enrollment_sources.csv")))
+  src <- res$enrollment_sources
+  expect_equal(nrow(src), 6L)                      # 3 years x 2 sources
+  expect_equal(sum(src$n_rows), 18L)
+})
+
+test_that("step 4 on data without the new columns writes no source table", {
+  d <- setup_final_format(make_step03("mmr"))
+  res <- run_ff(d, "mmr")
+  expect_null(res$enrollment_sources)
+  expect_false(file.exists(file.path(d$clean, "cleaned_data_enrollment_sources.csv")))
+})
+
+test_that("a rerun without enrollment_source removes the earlier source table", {
+  step03 <- make_step03("mmr"); step03$enrollment_source <- "state"
+  d <- setup_final_format(step03)
+  run_ff(d, "mmr")
+  expect_true(file.exists(file.path(d$clean, "cleaned_data_enrollment_sources.csv")))
+  step03$enrollment_source <- NULL
+  saveRDS(step03, file.path(d$temp, "kinder_vaccination_clean_03.rds"))
+  run_ff(d, "mmr")
+  expect_false(file.exists(file.path(d$clean, "cleaned_data_enrollment_sources.csv")))
+  expect_false(file.exists(file.path(d$clean, "cleaned_data_enrollment_sources.rds")))
+})
+
+test_that("several types get a stacked source table", {
+  step03 <- make_step03()
+  step03$enrollment_source <- "state"
+  d <- setup_final_format(step03)
+  res <- run_ff(d, c("mmr", "all_required"))
+  all_src <- readRDS(file.path(d$clean, "cleaned_data_enrollment_sources_all_types.rds"))
+  expect_equal(sort(unique(all_src$vaccine_type)), c("all_required", "mmr"))
+  expect_true(all(all_src$pct_enrollment == 100))
 })

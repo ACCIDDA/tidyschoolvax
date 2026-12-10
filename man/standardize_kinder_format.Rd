@@ -32,7 +32,8 @@ standardize_kinder_format(
   denominator = c("state", "nces", "state_then_nces"),
   nces_enrollment_col = "nces_k_enrollment",
   rate_col = NULL,
-  exempt_rate_col = NULL
+  exempt_rate_col = NULL,
+  enrollment_overrides = NULL
 )
 }
 \arguments{
@@ -122,12 +123,24 @@ not both.  Values above 1 are an error: convert percentages first.}
 proportion (0-1); \code{total_exempt} is then
 \code{round(enrollment * rate)}.  Give either \code{total_exempt_col} or
 \code{exempt_rate_col}, not both.}
+
+\item{enrollment_overrides}{Optional per-school fixes for enrollment counts,
+for example ones flagged by the step 4 enrollment checks.  A data frame
+with columns \code{school_id}, \code{year} and \code{enrollment}, keyed
+the way step 4 reports them: \code{school_id} as in the output, and
+\code{year} as a year or a school year (\code{2017} or
+\code{"2017-2018"} both mean 2017-18).  \code{enrollment} is the count to
+use, or \code{"nces"} to use that row's NCES count.  An override applies
+to every row of that school and year (all vaccine types), is applied
+before rates are turned into counts, and sets \code{enrollment_source} to
+\code{"manual"}.  Overrides that match no row give a warning.}
 }
 \value{
 A \code{data.table} with canonical column names, plus
-  \code{enrollment_source}: \code{"state"} or \code{"nces_ccd"} for each
-  row's \code{enrollment} (\code{NA} where there is none), and
-  \code{nces_k_enrollment} when \code{nces_enrollment_col} is in \code{df}.
+  \code{enrollment_source}: \code{"state"}, \code{"nces_ccd"} or
+  \code{"manual"} for each row's \code{enrollment} (\code{NA} where there
+  is none), and \code{nces_k_enrollment} when \code{nces_enrollment_col}
+  is in \code{df}.
 }
 \description{
 Renames and type-coerces columns from a raw state data frame to the
