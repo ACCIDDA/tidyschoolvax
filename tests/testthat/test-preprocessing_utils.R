@@ -267,7 +267,7 @@ test_that("clean_kinder_data reads an address, city and ZIP from the vaccination
   k <- data.frame(year_source = "2023-2024", school_name = "Mead Elementary School",
                   school_type = "public", address = "75 Ford Street", city = "ansonia",
                   zip = "06401", county = "new haven county", vaccine_type = "mmr",
-                  vaccine_coverage = 98.8)
+                  vaccine_coverage = 98.8, stringsAsFactors = FALSE)
   r <- clean_kinder_data(k)
   expect_true(r$kinder_has_addr)
   expect_equal(r$data$zip_kinder, "06401")
