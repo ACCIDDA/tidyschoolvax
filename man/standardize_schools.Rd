@@ -129,6 +129,9 @@ The final cleaned \code{data.frame} (invisibly).  The same object is
       its source (\code{"nces_ccd"} or \code{"nces_pss"}) when the matched
       school was linked to NCES during the status lookup; \code{NA}
       otherwise, including when \code{use_nces = FALSE}.}
+    \item{\code{nces_k_enrollment}}{The NCES kindergarten count for the
+      school and year (see \code{\link{attach_enrollment}}); \code{NA}
+      when there is none, and not added when \code{use_nces = FALSE}.}
   }
 }
 \description{

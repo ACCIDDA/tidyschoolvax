@@ -6,8 +6,10 @@
 #' \itemize{
 #'   \item GreatSchools.org school listings
 #'   \item CDC VaxView vaccination coverage data (child, school, teen)
-#'   \item NCES public (CCD) and private (PSS) school directories, when
-#'     \code{nces_dir} is given (see \code{\link{download_nces_directories}})
+#'   \item NCES public (CCD) and private (PSS) school directories, and CCD
+#'     kindergarten enrollment, when \code{nces_dir} is given (see
+#'     \code{\link{download_nces_directories}} and
+#'     \code{\link{download_nces_k_enrollment}})
 #' }
 #'
 #' @param state Two-letter state abbreviation (e.g., \code{"nc"}).
@@ -27,8 +29,10 @@
 #'     \item{greatschools_dat}{Data frame of GreatSchools school listings.}
 #'     \item{vaxview_dat}{Data frame of combined CDC VaxView vaccination data.}
 #'     \item{nces_dat}{List of the NCES \code{ccd} and \code{pss}
-#'       directories, or \code{NULL} when \code{nces_dir} is \code{NULL} or
-#'       the download failed.}
+#'       directories and \code{k_enrollment} (CCD kindergarten counts;
+#'       \code{NULL} if that download failed with no saved copy), or
+#'       \code{NULL} when \code{nces_dir} is \code{NULL} or the directory
+#'       download failed.}
 #'   }
 #'
 #' @details
@@ -40,8 +44,9 @@
 #'   \item \code{<vaxview_dir>/SchoolVaxView.csv}
 #'   \item \code{<vaxview_dir>/TeenVaxView.csv}
 #'   \item \code{<vaxview_dir>/vax_view.parquet}
-#'   \item \code{<nces_dir>/nces_ccd_directory_<state>.rds} and
-#'     \code{nces_pss_directory_<state>.rds}
+#'   \item \code{<nces_dir>/nces_ccd_directory_<state>.rds},
+#'     \code{nces_pss_directory_<state>.rds} and
+#'     \code{nces_ccd_k_enrollment_<state>.rds}
 #' }
 #'
 #' @examples
@@ -100,8 +105,14 @@ download_agnostic_data <- function(state,
 
   nces_dat <- NULL
   if (!is.null(nces_dir)) {
-    cat("  Downloading NCES school directories for", toupper(state), "...\n")
+    cat("  Downloading NCES school directories and kindergarten enrollment for",
+        toupper(state), "...\n")
     nces_dat <- download_nces_directories(state, nces_dir)
+    k_enrollment <- download_nces_k_enrollment(state, nces_dir)
+    # Rebuilt rather than `$<-`, which would drop k_enrollment when it is NULL.
+    if (!is.null(nces_dat)) {
+      nces_dat <- list(ccd = nces_dat$ccd, pss = nces_dat$pss, k_enrollment = k_enrollment)
+    }
   }
 
   invisible(list(greatschools_dat = greatschools_dat, vaxview_dat = vaxview_dat,

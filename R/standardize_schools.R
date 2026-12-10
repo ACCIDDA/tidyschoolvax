@@ -105,6 +105,9 @@
 #'       its source (\code{"nces_ccd"} or \code{"nces_pss"}) when the matched
 #'       school was linked to NCES during the status lookup; \code{NA}
 #'       otherwise, including when \code{use_nces = FALSE}.}
+#'     \item{\code{nces_k_enrollment}}{The NCES kindergarten count for the
+#'       school and year (see \code{\link{attach_enrollment}}); \code{NA}
+#'       when there is none, and not added when \code{use_nces = FALSE}.}
 #'   }
 #'
 #' @details
@@ -192,7 +195,8 @@ standardize_schools <- function(state_id,
     temp_data_dir    = temp_data_dir, state_dir = state_dir, review_dir = review_dir,
     google_api_key   = google_api_key, addr_source_pref = addr_source_pref,
     parallel         = parallel, parallel_cache = parallel_cache, api_qps = api_qps,
-    nces_ref         = nces_ref, places_qps = places_qps
+    nces_ref         = nces_ref, places_qps = places_qps,
+    nces_dir         = if (isTRUE(use_nces)) nces_cache_dir else NULL
   )
   run_status <- "completed"
   invisible(result)
@@ -218,6 +222,9 @@ standardize_schools <- function(state_id,
 #' @param google_api_key Google Geocoding/Places API key.
 #' @param nces_ref Optional NCES reference (\code{\link{load_nces_reference}})
 #'   used for school status and names before falling back to Google Places.
+#' @param nces_dir Optional directory of NCES files; when given,
+#'   \code{\link{attach_enrollment}} adds \code{nces_k_enrollment} to the
+#'   output.
 #'
 #' @return The final long-form data frame (invisibly), also written to
 #'   \code{temp_data_dir} as \code{kinder_vaccination_clean_02.csv/.rds}.
@@ -228,7 +235,8 @@ standardize_schools <- function(state_id,
                                           state_dir, review_dir, google_api_key,
                                           addr_source_pref = "greatschools",
                                           parallel = FALSE, parallel_cache = TRUE,
-                                          api_qps = 50, nces_ref = NULL, places_qps = 8) {
+                                          api_qps = 50, nces_ref = NULL, places_qps = 8,
+                                          nces_dir = NULL) {
 
   # ==============================================================================
   # PART 2: Build a location-key table per source
@@ -666,6 +674,25 @@ standardize_schools <- function(state_id,
             call. = FALSE)
   })
   
+  # ---- NCES kindergarten enrollment --------------------------------------------
+  # Its own column; a failure here must never fail the run.
+  if (!is.null(nces_dir)) {
+    school_vax_joined <- tryCatch(
+      attach_enrollment(school_vax_joined, state_id, nces_dir),
+      error = function(e) {
+        warning("Could not attach NCES kindergarten enrollment: ", conditionMessage(e),
+                "; nces_k_enrollment will be NA.", call. = FALSE)
+        # Same shape as a failed download inside attach_enrollment(): the
+        # column is always there when an NCES folder is given.
+        school_vax_joined$nces_k_enrollment <- NA_integer_
+        if ("total_k_students" %in% names(school_vax_joined)) {
+          school_vax_joined <- dplyr::relocate(school_vax_joined, "nces_k_enrollment",
+                                               .after = "total_k_students")
+        }
+        school_vax_joined
+      })
+  }
+
   # ---- Save outputs ----------------------------------------------------------
   final_csv <- file.path(temp_data_dir, "kinder_vaccination_clean_02.csv")
   final_rds <- file.path(temp_data_dir, "kinder_vaccination_clean_02.rds")
