@@ -82,6 +82,18 @@
 #'   sequential API chunks.  Defaults to \code{50}.
 #' @param places_qps Positive numeric. Maximum Google Places requests per
 #'   second (default \code{8}); see \code{\link{run_school_status_with_cache}}.
+#' @param town_check Logical (default \code{TRUE}). When the vaccination
+#'   records report a town (a \code{city} or \code{city_kinder} column), keep
+#'   same-named schools in different towns apart, try a town-level name match
+#'   before the county-level ones, and reject any match whose school lies more
+#'   than \code{town_max_dist_m} outside the record's town (Census county
+#'   subdivisions and places, downloaded once per state into
+#'   \code{state_geo_dir}). Rejected records stay unmatched and are listed in
+#'   \code{town_check_rejected.csv}. A town that isn't a Census town (for
+#'   example a city neighbourhood) is not checked. No effect when records
+#'   have no town.
+#' @param town_max_dist_m Metres a matched school may lie outside the
+#'   record's town (default 2000).
 #' @param api_log_dir Directory for the Google API call logs written at the
 #'   end of the run (see \code{\link{write_api_log}}), even if the run errors.
 #'   Defaults to an \code{api_logs} folder shared by all states
@@ -144,7 +156,9 @@ standardize_schools <- function(state_id,
                                 use_nces = TRUE,
                                 nces_cache_dir = file.path(dirname(kinder_dir), "nces"),
                                 api_log_dir = file.path(dirname(dirname(state_dir)), "api_logs"),
-                                places_qps = 8) {
+                                places_qps = 8,
+                                town_check = TRUE,
+                                town_max_dist_m = 2000) {
 
   # Count every Google API request this run sends; write the log on exit.
   start_api_log(state = state_id, state_dir = state_dir)
@@ -196,7 +210,10 @@ standardize_schools <- function(state_id,
     google_api_key   = google_api_key, addr_source_pref = addr_source_pref,
     parallel         = parallel, parallel_cache = parallel_cache, api_qps = api_qps,
     nces_ref         = nces_ref, places_qps = places_qps,
-    nces_dir         = if (isTRUE(use_nces)) nces_cache_dir else NULL
+
+town_check       = town_check, town_max_dist_m = town_max_dist_m,
+nces_dir         = if (isTRUE(use_nces)) nces_cache_dir else NULL
+
   )
   run_status <- "completed"
   invisible(result)
@@ -222,6 +239,7 @@ standardize_schools <- function(state_id,
 #' @param google_api_key Google Geocoding/Places API key.
 #' @param nces_ref Optional NCES reference (\code{\link{load_nces_reference}})
 #'   used for school status and names before falling back to Google Places.
+#' @param town_check,town_max_dist_m See \code{\link{standardize_schools}}.
 #' @param nces_dir Optional directory of NCES files; when given,
 #'   \code{\link{attach_enrollment}} adds \code{nces_k_enrollment} to the
 #'   output.
@@ -236,7 +254,10 @@ standardize_schools <- function(state_id,
                                           addr_source_pref = "greatschools",
                                           parallel = FALSE, parallel_cache = TRUE,
                                           api_qps = 50, nces_ref = NULL, places_qps = 8,
-                                          nces_dir = NULL) {
+
+town_check = TRUE, town_max_dist_m = 2000,
+nces_dir = NULL) {
+
 
   # ==============================================================================
   # PART 2: Build a location-key table per source
@@ -336,6 +357,18 @@ standardize_schools <- function(state_id,
       vacc_data_id = dplyr::row_number()
     )
 
+  # The record's own town, when the state reports one (#59): keeps same-named
+  # schools in different towns apart, and lets matches be checked against it.
+  town_src <- intersect(c("city_kinder", "city"), names(kinder_dat))
+  town_src <- if (isTRUE(town_check) && length(town_src) > 0) town_src[1] else NA_character_
+  if (!is.na(town_src) && any(!is.na(kinder_dat[[town_src]]) & kinder_dat[[town_src]] != "")) {
+    kinder_dat$town_vacc <- .normalize_town(kinder_dat[[town_src]])
+  }
+  towns <- if ("town_vacc" %in% names(kinder_dat)) {
+    .load_town_boundaries(state_id, state_geo_dir)
+  } else NULL
+  town_rejected <- list()
+
   year_source_levels <- sort(unique(kinder_dat$year_source))
   n_years_data       <- length(year_source_levels)
 
@@ -422,6 +455,35 @@ standardize_schools <- function(state_id,
         unmatched_dat1 = kinder_elem, unmatched_dat2 = master_full)
   }
 
+  # With a town on the records, exact-match on name + town first: without
+  # it, same-named schools in one county are indistinguishable here, and one
+  # of them is picked for all. Records not matched that way get the usual
+  # exact match, kept only when the matched school is in the record's town.
+  if ("town_vacc" %in% names(kinder_elem) && "city" %in% names(master_full)) {
+    kinder_elem$town_key <- kinder_elem$town_vacc
+    master_full$town_key <- .normalize_town(master_full$city)
+    # The normalized town_key replaces the raw city here, so "Town of
+    # Plymouth" and "Plymouth" count as the same town.
+    by_town <- exact_match_locations(kinder_elem, master_full,
+                                     cols = c(setdiff(exact_cols_kinder, "city"), "town_key"),
+                                     require = "all")
+    rest <- kinder_elem[!kinder_elem$orig_id %in% by_town$matched$orig_id_1, , drop = FALSE]
+    others <- if (length(exact_cols_kinder) > 0) {
+      exact_match_locations(rest, master_full, cols = exact_cols_kinder, require = "all")$matched
+    } else {
+      by_town$matched[0, , drop = FALSE]
+    }
+    town_filtered <- .filter_matches_by_town(others, rest, master_full, towns, "exact",
+                                             town_max_dist_m)
+    town_rejected$exact <- town_filtered$rejected
+    exact_matched <- dplyr::bind_rows(by_town$matched, town_filtered$kept)
+    kinder_exact <- list(
+      matched        = exact_matched,
+      unmatched_dat1 = kinder_elem[!kinder_elem$orig_id %in% exact_matched$orig_id_1, , drop = FALSE],
+      unmatched_dat2 = master_full[!master_full$orig_id %in% exact_matched$orig_id_2, , drop = FALSE]
+    )
+  }
+
   kinder_geocoded <- kinder_exact$unmatched_dat1 %>%
     geocode_original_then_std(
       geo_dir = state_geo_dir, google_api_key = google_api_key, state_abbr = state_id,
@@ -439,6 +501,13 @@ standardize_schools <- function(state_id,
   # consistent instead of reversed relative to each other.
   kinder_pid <- .place_id_match(kinder_geocoded, master_full,
                                 data_1_source = "kinder", data_2_source = "master")
+  # A shared place_id doesn't make two schools the same when the record's
+  # town disagrees: a name-only geocode can land on a same-named school in
+  # another town (MA: Doyle, Wakefield -> Boutwell, Wilmington).
+  town_filtered <- .filter_matches_by_town(kinder_pid$matched, kinder_geocoded, master_full,
+                                           towns, "place_id", town_max_dist_m)
+  kinder_pid$matched <- town_filtered$kept
+  town_rejected$place_id <- town_filtered$rejected
 
   kinder_still_unmatched <- kinder_geocoded %>%
     dplyr::filter(!(orig_id %in% kinder_pid$matched$orig_id_1))
@@ -481,6 +550,11 @@ standardize_schools <- function(state_id,
       if (nrow(county_retry$matched) > 0) {
         county_corrected_matched <- county_retry$matched %>%
           dplyr::mutate(match_cols = paste0("county_corrected_", match_cols))
+        town_filtered <- .filter_matches_by_town(county_corrected_matched, county_typo_rows,
+                                                 master_full, towns, "county_corrected",
+                                                 town_max_dist_m)
+        county_corrected_matched <- town_filtered$kept
+        town_rejected$county_corrected <- town_filtered$rejected
         # Carry the correction into kinder_elem itself, not just the match
         # -- otherwise the final output would show the right school_id
         # alongside the original, wrong county_std for these rows.
@@ -532,7 +606,22 @@ standardize_schools <- function(state_id,
       "district_std" %in% names(d1) && any(!is.na(d1$district_std) & d1$district_std != "") &&
         "district_std" %in% names(d2) && any(!is.na(d2$district_std) & d2$district_std != "")
     }
+    # Town first, when the record has one: a same-named school in the
+    # record's own town wins before the county-wide passes look further away.
+    ref_for_fuzzy$town_ref <- .normalize_town(ref_for_fuzzy$city)
+    has_town_fuzzy <- function(d1, d2) {
+      "town_vacc" %in% names(d1) && any(!is.na(d1$town_vacc)) && any(!is.na(d2$town_ref))
+    }
     fuzzy_passes <- list(
+      list(label = "town",
+          match_cols1 = c("county_std", "town_vacc"),
+          match_cols2 = c("county_std", "town_ref"),
+          threshold_jw = 0.15, threshold_jw_min = 0.3, exact_jw = 0.10,
+          condition = has_town_fuzzy,
+          # Only records and schools that have a town: grouping turns a
+          # missing town into the text "na", which would pair them up.
+          row_filter1 = function(d) d[!is.na(d$town_vacc) & d$town_vacc != "", , drop = FALSE],
+          row_filter2 = function(d) d[!is.na(d$town_ref) & d$town_ref != "", , drop = FALSE]),
       list(label = "district_type",
           match_cols1 = c("county_std", "district_std", "school_type"),
           match_cols2 = c("county_std", "district_std", "school_type"),
@@ -558,7 +647,19 @@ standardize_schools <- function(state_id,
         dplyr::transmute(orig_id_1, orig_id_2 = as.character(data2_id),
                          match_cols = paste0("fuzzy_", match_method),
                          match_score)
+      town_filtered <- .filter_matches_by_town(fuzzy_matched, kinder_fuzzy_candidates,
+                                               master_elem, towns, "fuzzy", town_max_dist_m)
+      fuzzy_matched <- town_filtered$kept
+      town_rejected$fuzzy <- town_filtered$rejected
     }
+  }
+  town_rejected <- dplyr::bind_rows(town_rejected)
+  if (nrow(town_rejected) > 0) {
+    message(sprintf(paste0("Town check: %d match(es) rejected because the matched school is ",
+                           "outside the record's town; see town_check_rejected.csv."),
+                    nrow(town_rejected)))
+    if (!is.null(review_dir)) write_report(town_rejected, report_name = "town_check_rejected",
+                                           out_dir = review_dir)
   }
 
   # ---- Combine every matching stage into one vacc_school_id -> school_id map -
@@ -1193,6 +1294,12 @@ build_kinder_unique_schools <- function(kinder_dat, n_years_data) {
     key_cols <- c(key_cols, "district_std")
   }
 
+  # The record's own town (when reported) keeps same-named schools in
+  # different towns of one county apart (#59): "Center Elementary" in
+  # Abington, Hanover and Mattapoisett are three schools, not one.
+  has_town <- "town_vacc" %in% colnames(kinder_dat)
+  if (has_town) key_cols <- c(key_cols, "town_vacc")
+
   # ---- Pass 1: initial aggregation from raw records --------------------------
   dt <- data.table::as.data.table(kinder_dat)
   dt[, vacc_data_id := as.character(vacc_data_id)]
@@ -1228,6 +1335,7 @@ build_kinder_unique_schools <- function(kinder_dat, n_years_data) {
   # ---- Majority-vote school_type correction ----------------------------------
   mistype_grp <- c("school_name_std", "county_std", "school_level", "level_code")
   if (has_district) mistype_grp <- c(mistype_grp, "district_std")
+  if (has_town) mistype_grp <- c(mistype_grp, "town_vacc")
 
   dt_unique[, total_recs := sum(n_records), by = mistype_grp]
   dt_unique[, type_wt    := n_records / total_recs,  by = mistype_grp]
@@ -1291,7 +1399,7 @@ build_kinder_unique_schools <- function(kinder_dat, n_years_data) {
   ))
   known_names <- known_names[!is.na(known_names) & known_names != ""]
 
-  group_cols <- intersect(c(name_col, "county_std", "district_std"), names(kinder_unique))
+  group_cols <- intersect(c(name_col, "county_std", "district_std", "town_vacc"), names(kinder_unique))
 
   dt <- data.table::as.data.table(kinder_unique)
   dt[, .n_types    := data.table::uniqueN(school_type), by = group_cols]
