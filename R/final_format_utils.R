@@ -50,8 +50,38 @@
 #'   with a non-missing \code{total_exempt} are kept by
 #'   \code{\link{run_final_formatting}} even if \code{med_exempt} /
 #'   \code{rel_exempt} are \code{NA}.
+#' @param denominator Where \code{enrollment} comes from:
+#'   \describe{
+#'     \item{\code{"state"}}{(default) the state's own count in
+#'       \code{enrollment_col}, as before.}
+#'     \item{\code{"nces"}}{the NCES kindergarten count in
+#'       \code{nces_enrollment_col}, for states that report no counts.
+#'       \code{enrollment_col} is not needed.  NCES counts are only as good
+#'       as the step 2 link to an NCES school: check that links are right
+#'       before relying on this.}
+#'     \item{\code{"state_then_nces"}}{the state's count, and the NCES count
+#'       where the state's is missing (for example suppressed).}
+#'   }
+#' @param nces_enrollment_col Column of NCES kindergarten counts, added in
+#'   step 2 by \code{\link{attach_enrollment}}.  Needed for
+#'   \code{denominator = "nces"} or \code{"state_then_nces"}; whenever the
+#'   column is present it is also kept in the output as
+#'   \code{nces_k_enrollment}, so later checks can compare it with the state
+#'   count.
+#' @param rate_col Column of vaccination coverage as a proportion (0-1), for
+#'   states that report rates instead of counts.  \code{current} is then
+#'   \code{round(enrollment * rate)}, using the enrollment chosen by
+#'   \code{denominator}.  Give either \code{current_col} or \code{rate_col},
+#'   not both.  Values above 1 are an error: convert percentages first.
+#' @param exempt_rate_col Column of the combined exemption rate as a
+#'   proportion (0-1); \code{total_exempt} is then
+#'   \code{round(enrollment * rate)}.  Give either \code{total_exempt_col} or
+#'   \code{exempt_rate_col}, not both.
 #'
-#' @return A \code{data.table} with canonical column names.
+#' @return A \code{data.table} with canonical column names, plus
+#'   \code{enrollment_source}: \code{"state"} or \code{"nces_ccd"} for each
+#'   row's \code{enrollment} (\code{NA} where there is none), and
+#'   \code{nces_k_enrollment} when \code{nces_enrollment_col} is in \code{df}.
 #'
 #' @importFrom data.table data.table setcolorder
 #' @export
@@ -60,8 +90,8 @@ standardize_kinder_format <- function(
     cnty_id_col      = NULL,
     school_id_col,
     year_col,
-    enrollment_col,
-    current_col,
+    enrollment_col   = NULL,
+    current_col      = NULL,
     med_exempt_col,
     rel_exempt_col,
     delayed_col      = NULL,
@@ -79,16 +109,42 @@ standardize_kinder_format <- function(
     business_status_col = NULL,
     lat_col          = NULL,
     lon_col          = NULL,
-    total_exempt_col = NULL
+    total_exempt_col = NULL,
+    denominator      = c("state", "nces", "state_then_nces"),
+    nces_enrollment_col = "nces_k_enrollment",
+    rate_col         = NULL,
+    exempt_rate_col  = NULL
 ) {
+  denominator <- match.arg(denominator)
+  use_state <- denominator %in% c("state", "state_then_nces")
+  use_nces  <- denominator %in% c("nces", "state_then_nces")
+
+  if (use_state && is.null(enrollment_col)) {
+    stop("enrollment_col is needed for denominator = \"", denominator, "\".", call. = FALSE)
+  }
+  if (use_nces && is.null(nces_enrollment_col)) {
+    stop("nces_enrollment_col is needed for denominator = \"", denominator, "\".",
+         call. = FALSE)
+  }
+  if (is.null(current_col) == is.null(rate_col)) {
+    stop("Give exactly one of current_col (counts) or rate_col (proportions).", call. = FALSE)
+  }
+  if (!is.null(total_exempt_col) && !is.null(exempt_rate_col)) {
+    stop("Give either total_exempt_col (counts) or exempt_rate_col (proportions), not both.",
+         call. = FALSE)
+  }
+
   req <- c(
-    school_id_col, year_col, enrollment_col,
-    current_col, med_exempt_col, rel_exempt_col,
-    total_exempt_col
+    school_id_col, year_col, if (use_state) enrollment_col,
+    current_col, rate_col, med_exempt_col, rel_exempt_col,
+    total_exempt_col, exempt_rate_col, if (use_nces) nces_enrollment_col
   )
   missing <- setdiff(req, names(df))
   if (length(missing) > 0) {
-    stop("Missing columns in df: ", paste(missing, collapse = ", "), call. = FALSE)
+    stop("Missing columns in df: ", paste(missing, collapse = ", "),
+         if (use_nces && nces_enrollment_col %in% missing)
+           " (NCES counts are added in step 2 by attach_enrollment())",
+         call. = FALSE)
   }
   
   to_int <- function(x) {
@@ -124,17 +180,61 @@ standardize_kinder_format <- function(
     }
   }
   
+  # Rates must already be proportions: guessing between percent and
+  # proportion is how a whole year's counts end up 100x too big.
+  to_rate <- function(col) {
+    x <- suppressWarnings(as.numeric(df[[col]]))
+    if (any(x > 1, na.rm = TRUE)) {
+      stop("`", col, "` has values above 1; rates must be proportions (0-1). ",
+           "Convert percentages first.", call. = FALSE)
+    }
+    if (any(x < 0, na.rm = TRUE)) {
+      stop("`", col, "` has values below 0; rates must be proportions (0-1).",
+           call. = FALSE)
+    }
+    x
+  }
+
+  # Denominator: the state's count, NCES's, or the state's with NCES filling gaps.
+  n_rows     <- nrow(df)
+  state_enr  <- if (use_state) to_int(df[[enrollment_col]]) else rep(NA_integer_, n_rows)
+  has_nces   <- !is.null(nces_enrollment_col) && nces_enrollment_col %in% names(df)
+  nces_enr   <- if (has_nces) to_int(df[[nces_enrollment_col]]) else rep(NA_integer_, n_rows)
+  enrollment <- switch(denominator,
+    state           = state_enr,
+    nces            = nces_enr,
+    state_then_nces = dplyr::coalesce(state_enr, nces_enr)
+  )
+  enrollment_source <- dplyr::case_when(
+    is.na(enrollment)                        ~ NA_character_,
+    denominator == "nces"                    ~ "nces_ccd",
+    !is.na(state_enr)                        ~ "state",
+    TRUE                                     ~ "nces_ccd"
+  )
+
+  current <- if (!is.null(rate_col)) {
+    as.integer(round(enrollment * to_rate(rate_col)))
+  } else {
+    to_int(df[[current_col]])
+  }
+
   cleaned_data <- data.table::data.table(
     school_id  = to_id(df[[school_id_col]]),
     year       = to_year(df[[year_col]]),
-    enrollment = to_int(df[[enrollment_col]]),
-    current    = to_int(df[[current_col]]),
+    enrollment = enrollment,
+    current    = current,
     med_exempt = to_int(df[[med_exempt_col]]),
     rel_exempt = to_int(df[[rel_exempt_col]])
   )
   
   if (!is.null(total_exempt_col)) {
     cleaned_data[, total_exempt := to_int(df[[total_exempt_col]])]
+  } else if (!is.null(exempt_rate_col)) {
+    cleaned_data[, total_exempt := as.integer(round(enrollment * to_rate(exempt_rate_col)))]
+  }
+  cleaned_data[, enrollment_source := enrollment_source]
+  if (has_nces) {
+    cleaned_data[, nces_k_enrollment := nces_enr]
   }
   
   if (!is.null(cnty_id_col) && cnty_id_col %in% names(df)) {
@@ -168,8 +268,8 @@ standardize_kinder_format <- function(
   }
   
   base_cols  <- intersect(
-    c("school_id", "year", "enrollment", "current",
-      "med_exempt", "rel_exempt", "total_exempt"),
+    c("school_id", "year", "enrollment", "enrollment_source", "nces_k_enrollment",
+      "current", "med_exempt", "rel_exempt", "total_exempt"),
     names(cleaned_data)
   )
   extra_cols <- intersect(

@@ -23,7 +23,8 @@
   nces_ref = NULL,
   places_qps = 8,
   town_check = TRUE,
-  town_max_dist_m = 2000
+  town_max_dist_m = 2000,
+  nces_dir = NULL
 )
 }
 \arguments{
@@ -43,6 +44,10 @@ source data frames (\code{other_dat} may be \code{NULL}).}
 used for school status and names before falling back to Google Places.}
 
 \item{town_check, town_max_dist_m}{See \code{\link{standardize_schools}}.}
+
+\item{nces_dir}{Optional directory of NCES files; when given,
+\code{\link{attach_enrollment}} adds \code{nces_k_enrollment} to the
+output.}
 }
 \value{
 The final long-form data frame (invisibly), also written to
