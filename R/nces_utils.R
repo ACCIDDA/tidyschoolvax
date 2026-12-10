@@ -385,7 +385,11 @@ load_nces_reference <- function(state_abbr, cache_dir, first_year = 2015,
 #'
 #' A place matches an NCES school when the two are within \code{max_dist_m}
 #' metres and their standardized names (\code{\link{standardized_school_name}})
-#' have Jaro-Winkler similarity of at least \code{min_name_sim}. Every name
+#' agree: Jaro-Winkler similarity of at least \code{min_name_sim}, or every
+#' word of the shorter name appearing in the longer one, when the shorter has
+#' a distinctive word ("Kennelly" and "E. B. Kennelly"; not just "Elementary
+#' School") and the longer one adds no word for another grade level
+#' ("Martin School" is not "Manchester Preschool Center at Martin"). Every name
 #' NCES has listed for the school counts, so a renamed school still matches on
 #' its former name. A place may carry several candidate names (one row each,
 #' e.g. the source-data name and Google's name); the best-scoring pair of names
@@ -393,8 +397,10 @@ load_nces_reference <- function(state_abbr, cache_dir, first_year = 2015,
 #' school: a county-level result or a district office address can carry many
 #' different schools, and a match for one of them says nothing about the rest.
 #' When several NCES schools
-#' qualify, one with a known open status is preferred (a new school on the
-#' site of a closed one), then the most similar name, then the nearest.
+#' qualify, ones whose names pass the similarity test come before ones whose
+#' names only nest, then one with a known open status is preferred (a new
+#' school on the site of a closed one), then the most similar name, then the
+#' nearest.
 #'
 #' @param places Data frame with \code{place_id}, \code{lat}, \code{lon},
 #'   and \code{name}; may contain several rows per \code{place_id}.
@@ -445,15 +451,51 @@ match_places_to_nces <- function(places, nces_ref, max_dist_m = 300, min_name_si
       dist_m   = .haversine_m(lat, lon, n_lat, n_lon),
       name_sim = stringdist::stringsim(name_std, nces_name_std, method = "jw", p = 0.1)
     ) %>%
-    dplyr::filter(dist_m <= max_dist_m, name_sim >= min_name_sim) %>%
+    # A name agrees with the school when it's similar enough, or when one
+    # name's words all appear in the other ("kennelly" in "e b kennelly",
+    # "rawson" in "sarah j rawson elementary"): Jaro-Winkler scores names
+    # with added initials or first names low.
+    dplyr::filter(dist_m <= max_dist_m,
+                  name_sim >= min_name_sim | .names_nested(name_std, nces_name_std)) %>%
     dplyr::left_join(place_names, by = "place_id") %>%
     dplyr::group_by(place_id, nces_id) %>%
     dplyr::filter(dplyr::n_distinct(name_std) / n_names > min_name_share) %>%
     dplyr::ungroup() %>%
-    dplyr::arrange(place_id, dplyr::desc(business_status %in% "OPERATIONAL"),
+    # Names that pass the similarity test outrank ones that only nest: an
+    # open "Manchester Preschool Center at Martin" mustn't beat a closed-but-
+    # identical "Martin School". Then open schools, then name, then distance.
+    dplyr::arrange(place_id, dplyr::desc(name_sim >= min_name_sim),
+                   dplyr::desc(business_status %in% "OPERATIONAL"),
                    dplyr::desc(name_sim), dist_m) %>%
     dplyr::distinct(place_id, .keep_all = TRUE) %>%
     dplyr::select(dplyr::all_of(names(empty)))
+}
+
+# Internal: TRUE where every word of the shorter name appears in the longer
+# one and the shorter name has at least one distinctive word (not just
+# "elementary school"), e.g. "kennelly" and "e b kennelly". The longer name
+# mustn't add a word for another grade level ("martin" is not "manchester
+# preschool center at martin", nor "martin middle"). Used by
+# match_places_to_nces() alongside Jaro-Winkler similarity.
+.nces_generic_words <- c(
+  "elementary", "middle", "high", "school", "schools", "academy", "magnet", "charter",
+  "primary", "intermediate", "upper", "lower", "junior", "senior", "early", "childhood",
+  "learning", "center", "centre", "program", "public", "preparatory", "prep", "k", "pk",
+  "pre", "preschool", "kindergarten", "the", "of", "and", "at", "for", "in"
+)
+.nces_level_words <- c("preschool", "pre", "pk", "early", "childhood", "middle", "high",
+                       "intermediate", "junior", "senior", "upper")
+.names_nested <- function(a, b) {
+  ta <- strsplit(dplyr::coalesce(a, ""), " ", fixed = TRUE)
+  tb <- strsplit(dplyr::coalesce(b, ""), " ", fixed = TRUE)
+  mapply(function(x, y) {
+    x <- unique(x[x != ""]); y <- unique(y[y != ""])
+    if (length(x) == 0 || length(y) == 0) return(FALSE)
+    short <- if (length(x) <= length(y)) x else y
+    long  <- if (length(x) <= length(y)) y else x
+    all(short %in% long) && any(!short %in% .nces_generic_words) &&
+      !any(setdiff(long, short) %in% .nces_level_words)
+  }, ta, tb, USE.NAMES = FALSE)
 }
 
 .haversine_m <- function(lat1, lon1, lat2, lon2) {

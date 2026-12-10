@@ -212,6 +212,47 @@ test_that("a place shared by different schools doesn't match one of them", {
   expect_equal(nrow(match_places_to_nces(one_odd, nces_fixture(), min_name_share = 0.9)), 0)
 })
 
+test_that("names with added initials or first names still agree (CT cases)", {
+  expect_equal(.names_nested(c("e b kennelly", "sarah j rawson elementary", "crec montessori magnet",
+                               "van buren moody elementary", "pine"),
+                             c("kennelly", "rawson", "montessori magnet", "moody", "oak")),
+               c(TRUE, TRUE, TRUE, TRUE, FALSE))
+  # Generic words alone don't make names agree; nor do partly shared words.
+  expect_equal(.names_nested(c("elementary", "lincoln elementary", "john f kennedy"),
+                             c("washington elementary", "washington elementary", "john adams")),
+               c(FALSE, FALSE, FALSE))
+  expect_false(.names_nested(NA, "pine"))
+  # Nor does a longer name for another grade level (CT: Martin School, Manchester).
+  expect_equal(.names_nested(c("martin", "martin", "rawson"),
+                             c("manchester preschool center at martin", "martin middle",
+                               "rawson elementary")),
+               c(FALSE, FALSE, TRUE))
+
+  # A place carrying several spellings of one school now matches it...
+  kennelly <- tibble::tibble(place_id = "k", lat = 39.1, lon = -76.1,
+                             name = c("Kennelly School", "E. B. Kennelly", "EB Kennelly"))
+  ref <- dplyr::bind_rows(nces_fixture(), tibble::tibble(
+    nces_id = "K1", nces_source = "nces_ccd", nces_name = "Kennelly School", nces_names = NA,
+    business_status = "OPERATIONAL", lat = 39.1001, lon = -76.1001))
+  expect_equal(match_places_to_nces(kennelly, ref)$nces_id, "K1")
+  # ...but one carrying different schools still doesn't.
+  district <- tibble::tibble(place_id = "d", lat = 39.1, lon = -76.1,
+                             name = c("Kennelly School", "Lincoln School", "Washington School"))
+  expect_equal(nrow(match_places_to_nces(district, ref)), 0)
+})
+
+test_that("a similar name beats one that only nests, even if that school is open (CT Martin)", {
+  martin <- tibble::tibble(place_id = "m", lat = 39.1, lon = -76.1, name = "Martin School")
+  ref <- tibble::tibble(
+    nces_id = c("M1", "M2"), nces_source = "nces_ccd",
+    nces_name = c("Martin School", "Manchester Preschool Center at Martin"), nces_names = NA_character_,
+    business_status = c("CLOSED_PERMANENTLY", "OPERATIONAL"), lat = 39.1001, lon = -76.1001)
+  expect_equal(match_places_to_nces(martin, ref)$nces_id, "M1")
+  # With two similar names, the open one still wins (a new school on an old site).
+  ref$nces_name[2] <- "Martin Elementary School"
+  expect_equal(match_places_to_nces(martin, ref)$nces_id, "M2")
+})
+
 test_that("schools sharing a generic place go to Google rather than NCES", {
   geo_dir <- withr::local_tempdir()
   google_calls <- character()
