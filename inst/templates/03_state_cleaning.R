@@ -291,6 +291,17 @@ dplyr::left_join(
 #     med_exempt / rel_exempt are NA. total_exempt must be a COUNT, not a rate.
 #   - If your state reports no exemption data, the placeholders below let the
 #     required mappings still be passed safely.
+#
+# Denominators and rates:
+#   - If your state reports RATES rather than counts, pass `rate_col` (and
+#     `exempt_rate_col` for a combined exemption rate) instead of
+#     `current_col` / `total_exempt_col`. Counts are then rate x enrollment.
+#     Rates must be proportions (0-1); convert percentages first.
+#   - `denominator` chooses the enrollment: "state" (default, the state's own
+#     counts), "nces" (NCES kindergarten counts from step 2, for states with no
+#     counts; check step 2's NCES links first), or "state_then_nces" (state
+#     counts, with NCES filling the gaps). The output records the source of
+#     each row in `enrollment_source`.
 
 # GENERIC — ensure required exemption columns exist even when the state does
 # not report them.
@@ -312,6 +323,9 @@ kinder_dat <- standardize_kinder_format(
   med_exempt_col      = "med_exempt",        # CUSTOMIZE: column of medical exemption counts
   rel_exempt_col      = "rel_exempt",        # CUSTOMIZE: column of religious exemption counts
   # total_exempt_col  = "total_exempt",      # CUSTOMIZE: combined exemption counts (only if no med/rel split)
+  # rate_col          = "rate",              # CUSTOMIZE: instead of current_col, if the state reports rates
+  # exempt_rate_col   = "exempt_rate",       # CUSTOMIZE: instead of total_exempt_col, if exemptions are rates
+  # denominator       = "state",             # or "nces" / "state_then_nces"
   school_name_col     = "school_name_orig",
   county_name_col     = "county_std",
   vaccine_type_col    = "category",          # CUSTOMIZE if column name differs
