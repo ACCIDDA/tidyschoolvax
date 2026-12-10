@@ -1237,7 +1237,8 @@ clean_kinder_data <- function(kinder_dat) {
         ),
         city_kinder = if ("city" %in% colnames(kinder_dat)) .data$city else NA_character_,
         zip_kinder  = if (any(grepl("zip", colnames(kinder_dat), ignore.case = TRUE))) {
-          as.character(.data[[which(grepl("zip", colnames(kinder_dat), ignore.case = TRUE))[1]]])
+          # by name: the .data pronoun doesn't take column positions
+          as.character(.data[[grep("zip", colnames(kinder_dat), value = TRUE, ignore.case = TRUE)[1]]])
         } else {
           NA_character_
         }
