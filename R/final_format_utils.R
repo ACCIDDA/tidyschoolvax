@@ -89,9 +89,12 @@
 #'   \code{"manual"}.  Overrides that match no row give a warning.
 #'
 #' @return A \code{data.table} with canonical column names, plus
-#'   \code{enrollment_source}: \code{"state"}, \code{"nces_ccd"} or
-#'   \code{"manual"} for each row's \code{enrollment} (\code{NA} where there
-#'   is none), and \code{nces_k_enrollment} when \code{nces_enrollment_col}
+#'   \code{enrollment_source}: \code{"state"}, \code{"nces_ccd"} (public
+#'   school, NCES CCD), \code{"nces_pss"} (private school, NCES PSS; read from
+#'   \code{nces_source} when \code{df} has it), \code{"nces_pss_imputed"}
+#'   (a PSS count filled in for an off-year; \code{nces_k_imputed}) or
+#'   \code{"manual"} for each
+#'   row's \code{enrollment} (\code{NA} where there is none), and \code{nces_k_enrollment} when \code{nces_enrollment_col}
 #'   is in \code{df}.
 #'
 #' @importFrom data.table data.table setcolorder
@@ -217,11 +220,22 @@ standardize_kinder_format <- function(
     nces            = nces_enr,
     state_then_nces = dplyr::coalesce(state_enr, nces_enr)
   )
+  # Which NCES survey a count came from: PSS for schools step 2 linked to a
+  # private school (nces_source), else CCD.
+  nces_label <- if ("nces_source" %in% names(df)) {
+    ifelse(df$nces_source %in% "nces_pss", "nces_pss", "nces_ccd")
+  } else {
+    rep("nces_ccd", n_rows)
+  }
+  # PSS counts filled in for an off-year (attach_enrollment()'s nces_k_imputed)
+  if ("nces_k_imputed" %in% names(df)) {
+    nces_label[nces_label == "nces_pss" & df$nces_k_imputed %in% TRUE] <- "nces_pss_imputed"
+  }
   enrollment_source <- dplyr::case_when(
     is.na(enrollment)                        ~ NA_character_,
-    denominator == "nces"                    ~ "nces_ccd",
+    denominator == "nces"                    ~ nces_label,
     !is.na(state_enr)                        ~ "state",
-    TRUE                                     ~ "nces_ccd"
+    TRUE                                     ~ nces_label
   )
 
   school_id <- to_id(df[[school_id_col]])
@@ -1190,8 +1204,8 @@ dqa_check_extreme_outliers <- function(df,
 #'
 #' Adds \code{enrollment_to_nces} (enrollment / \code{nces_k_enrollment}) when
 #' the data has NCES counts.  Rows whose enrollment is the NCES count
-#' (\code{enrollment_source == "nces_ccd"}, or a manual override set to the
-#' NCES count) get \code{NA}: comparing a count with itself says nothing.
+#' (\code{enrollment_source} \code{"nces_ccd"} or \code{"nces_pss"}, or a
+#' manual override set to the NCES count) get \code{NA}: comparing a count with itself says nothing.
 #' @param df Flagged rows.
 #' @return \code{df}, with \code{enrollment_to_nces} when possible.
 #' @keywords internal
@@ -1199,7 +1213,7 @@ dqa_check_extreme_outliers <- function(df,
 .add_nces_comparison <- function(df) {
   if (!"nces_k_enrollment" %in% names(df)) return(df)
   own <- if ("enrollment_source" %in% names(df)) {
-    is.na(df$enrollment_source) | df$enrollment_source != "nces_ccd"
+    !df$enrollment_source %in% c("nces_ccd", "nces_pss", "nces_pss_imputed")
   } else {
     rep(TRUE, nrow(df))
   }

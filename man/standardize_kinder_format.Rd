@@ -137,9 +137,12 @@ before rates are turned into counts, and sets \code{enrollment_source} to
 }
 \value{
 A \code{data.table} with canonical column names, plus
-  \code{enrollment_source}: \code{"state"}, \code{"nces_ccd"} or
-  \code{"manual"} for each row's \code{enrollment} (\code{NA} where there
-  is none), and \code{nces_k_enrollment} when \code{nces_enrollment_col}
+  \code{enrollment_source}: \code{"state"}, \code{"nces_ccd"} (public
+  school, NCES CCD), \code{"nces_pss"} (private school, NCES PSS; read from
+  \code{nces_source} when \code{df} has it), \code{"nces_pss_imputed"}
+  (a PSS count filled in for an off-year; \code{nces_k_imputed}) or
+  \code{"manual"} for each
+  row's \code{enrollment} (\code{NA} where there is none), and \code{nces_k_enrollment} when \code{nces_enrollment_col}
   is in \code{df}.
 }
 \description{

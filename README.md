@@ -122,8 +122,8 @@ out, with an `exclusion_reason` and its original values) and `cleaned_data_years
 school and vaccine type, a column per year, flags for duplicate and missing years; also available as
 `summarise_years_by_school()`).
 
-When step 3 recorded where each enrollment came from (`enrollment_source`: `state`, `nces_ccd` or
-`manual`), `cleaned_data` keeps it with `nces_k_enrollment`, and `cleaned_data_enrollment_sources`
+When step 3 recorded where each enrollment came from (`enrollment_source`: `state`, `nces_ccd`,
+`nces_pss` or `manual`), `cleaned_data` keeps it with `nces_k_enrollment`, and `cleaned_data_enrollment_sources`
 tabulates rows and enrollment by year and source (`summarise_enrollment_sources()`). The enrollment
 deviation and extreme-outlier checks show the NCES count and `enrollment_to_nces` beside each flagged
 row. They only flag: to fix a count, pass `enrollment_overrides` to `standardize_kinder_format()` in
@@ -154,7 +154,7 @@ See `vignette("preprocessing-orchestration", package = "tidyschoolvax")` for a c
 | Function | Description |
 |---|---|
 | `standardize_schools()` | Match school names across sources, assign IDs, and geocode |
-| `attach_enrollment()` | Add the NCES kindergarten count for each record's school and year as `nces_k_enrollment` (run by `standardize_schools()`; state counts are not replaced) |
+| `attach_enrollment()` | Add the NCES kindergarten count for each record's school and year as `nces_k_enrollment`: CCD for public schools, PSS (biennial; off-years `NA`) for private ones (run by `standardize_schools()`; state counts are not replaced) |
 | `review_unmatched_schools()` | List the closest reference candidates for kindergarten schools that matched nothing, with a likely explanation (also written by `standardize_schools()` as `unmatched_school_review.csv`) |
 | `clean_kinder_data()` | Clean and standardize kindergarten vaccination data |
 | `clean_doe_data()` | Clean Department of Education school roster data |
