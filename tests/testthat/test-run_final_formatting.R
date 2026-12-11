@@ -529,6 +529,8 @@ test_that("several types get a stacked source table", {
   d <- setup_final_format(step03)
   res <- run_ff(d, c("mmr", "all_required"))
   all_src <- readr::read_csv(file.path(d$clean, "cleaned_data_enrollment_sources_all_types.csv"), show_col_types = FALSE)
+  # written once, stacked: not also in each series folder
+  expect_false(file.exists(file.path(d$clean, "mmr", "cleaned_data_enrollment_sources.csv")))
   expect_equal(sort(unique(all_src$vaccine_type)), c("all_required", "mmr"))
   expect_true(all(all_src$pct_enrollment == 100))
 })

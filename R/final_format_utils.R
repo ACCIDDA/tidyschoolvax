@@ -2200,8 +2200,10 @@ summarise_years_by_school <- function(cleaned_data, vaccine_type = NULL) {
                          file.path(clean_data_dir, "cleaned_data_years_by_school"), final_format)
   }
 
+  # With several series (or series_subfolder) the table is written once, stacked,
+  # at the top level, like the excluded rows and the years by school.
   enrollment_sources <- summarise_enrollment_sources(kinder_dat)
-  if (!is.null(enrollment_sources)) {
+  if (!is.null(enrollment_sources) && write_series_extras) {
     write_pipeline_table(enrollment_sources,
                          file.path(clean_data_dir, "cleaned_data_enrollment_sources"), final_format)
     src_tab <- table(ifelse(is.na(kinder_dat$enrollment_source), "none",
