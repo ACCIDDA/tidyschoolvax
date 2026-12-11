@@ -211,9 +211,9 @@ Data includes:
 
 ## Project Context
 
-This work supports ACCIDDA's (Academic Consortium for COVID-19 and Infectious Disease Data Analysis) efforts in infectious disease outbreak preparedness, particularly for measles. The project aims to provide rapid assessment capabilities for:
+This work supports efforts from the International Vaccine Access Center (IVAC) at Johns Hopkins University and the Atlantic Coast Center for Infectious Disease Dynamics and Analytics (ACCIDDA) in infectious disease outbreak preparedness, particularly for measles. The project aims to provide rapid assessment capabilities for:
 
-- Age-specific susceptibility by county
+- Age-specific susceptibility by school, county, state
 - Clustering in non-vaccinated populations
 - School catchment area analysis
 - Support for outbreak response modeling
