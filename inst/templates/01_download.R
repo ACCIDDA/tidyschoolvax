@@ -281,8 +281,7 @@
 #                               out_col = "grades")
 
 # GENERIC:
-# readr::write_csv(doe_dat, file.path(doe_dir, "doe_dat.csv"))
-# saveRDS(doe_dat, file.path(doe_dir, "doe_dat.rds"))
+# tidyschoolvax::write_pipeline_table(doe_dat, file.path(temp_data_dir, "doe_dat"))
 
 
 # =============================================================================

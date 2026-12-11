@@ -115,6 +115,13 @@ writing the log.}
 
 \item{places_qps}{Positive numeric. Maximum Google Places requests per
 second (default \code{8}); see \code{\link{run_school_status_with_cache}}.}
+
+\item{review_dir}{Directory \code{unmatched_school_review.csv} is written to,
+the table of schools that matched no reference school. It defaults to
+\code{checks/tidyschoolvax/<st>} in the project root (the
+\code{review_dir} from \code{\link{setup_paths}}). The other step reports stay in
+\code{temp_data_dir}. \code{NULL} writes the table to \code{temp_data_dir}
+too.}
 }
 \value{
 The final cleaned \code{data.frame} (invisibly).  The same object is

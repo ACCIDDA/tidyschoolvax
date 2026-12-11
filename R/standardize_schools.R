@@ -38,6 +38,12 @@
 #'   Default \code{NULL}.
 #' @param state_dir Path to the state-level root directory (used for QC
 #'   reports are written to \code{temp_data_dir}).
+#' @param review_dir Directory \code{unmatched_school_review.csv} is written to,
+#'   the table of schools that matched no reference school. It defaults to
+#'   \code{checks/tidyschoolvax/<st>} in the project root (the
+#'   \code{review_dir} from \code{\link{setup_paths}}). The other step reports stay in
+#'   \code{temp_data_dir}. \code{NULL} writes the table to \code{temp_data_dir}
+#'   too.
 #' @param addr_source_pref Character.  Address source to prefer as the primary
 #'   address in the output.  One of \code{"greatschools"} (default),
 #'   \code{"doe"}, \code{"third"}, or \code{"kinder"}.
