@@ -48,6 +48,10 @@
 #'     \item{state_school_dir}{Raw files of an optional third school source (in
 #'       \code{raw_data_dir}); the table built from them is
 #'       \code{temp_data_dir/other_dat.csv}}
+#'     \item{nces_dir}{The NCES school directories, enrollment and reference
+#'       downloaded for the state (\code{processed/nces_*_<state>.rds}); it is
+#'       \code{temp_data_dir}, since they are public and free to download
+#'       again, and read by \code{\link{standardize_schools}}}
 #'   }
 #'
 #' @details
@@ -117,6 +121,7 @@ setup_paths <- function(project_root = NULL, state) {
   doe_dir          <- file.path(raw_data_dir, "doe")
   greatschools_dir <- file.path(raw_data_dir, "greatschools")
   vaxview_dir      <- file.path(general_data_dir, "vaxview")
+  nces_dir         <- temp_data_dir  # NCES downloads are public: kept in processed/, no subfolder
   state_school_dir <- file.path(raw_data_dir, "state_school_data")
 
   # kinder_dir, doe_dir, greatschools_dir and state_school_dir are not created: the
@@ -146,6 +151,7 @@ setup_paths <- function(project_root = NULL, state) {
     doe_dir          = doe_dir,
     greatschools_dir = greatschools_dir,
     vaxview_dir      = vaxview_dir,
+    nces_dir         = nces_dir,
     state_school_dir = state_school_dir
   )
 }
