@@ -73,7 +73,7 @@
 #'     raw/                 I   files as received (one subfolder per source)
 #'       manual/            T   hand-obtained inputs
 #'     processed/           I   parsed tables, step files (.parquet), NCES, step reports
-#'     geocoding/           T   geocoded_cache.rds, status_cache.rds
+#'     geocoding/           T   geocoded_cache.parquet, status_cache.parquet
 #' source/tidyschoolvax/<state>/   T   01_download.R, 03_state_cleaning.R, runner .Rmd
 #' output/tidyschoolvax/<state>/<series>/   T   cleaned_data.csv, obs/locations/... .parquet
 #' checks/tidyschoolvax/<state>/<series>/   T   data-quality flags (.csv)

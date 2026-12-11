@@ -4,23 +4,24 @@
 make_cache_dir <- function() {
   dir <- tempfile("geo_cache_")
   dir.create(dir)
-  saveRDS(data.frame(place_id = "ChIJ1"), file.path(dir, "geocoded_cache.rds"))
-  saveRDS(data.frame(place_id = "ChIJ1", business_status = "OPERATIONAL"),
-          file.path(dir, "status_cache.rds"))
-  saveRDS(list(processed_chunks = 1:3), file.path(dir, "geocoding_progress.rds"))
+  .write_cache_table(data.frame(place_id = "ChIJ1"), file.path(dir, "geocoded_cache.parquet"))
+  .write_cache_table(data.frame(place_id = "ChIJ1", business_status = "OPERATIONAL"),
+                     file.path(dir, "status_cache.parquet"))
+  .write_progress(list("1" = data.frame(a = 1), "2" = data.frame(a = 2), "3" = data.frame(a = 3)),
+                  file.path(dir, "geocoding_progress.parquet"))
   dir
 }
 
-test_that("default what = 'status' clears only status_cache.rds", {
+test_that("default what = 'status' clears only status_cache.parquet", {
   dir <- make_cache_dir()
   on.exit(unlink(dir, recursive = TRUE), add = TRUE)
 
   res <- suppressMessages(clear_geocoding_cache(dir))
 
-  expect_false(file.exists(file.path(dir, "status_cache.rds")))
-  expect_true(file.exists(file.path(dir, "geocoded_cache.rds")))
-  expect_true(file.exists(file.path(dir, "geocoding_progress.rds")))
-  expect_equal(basename(res$removed), "status_cache.rds")
+  expect_false(file.exists(file.path(dir, "status_cache.parquet")))
+  expect_true(file.exists(file.path(dir, "geocoded_cache.parquet")))
+  expect_true(file.exists(file.path(dir, "geocoding_progress.parquet")))
+  expect_equal(basename(res$removed), "status_cache.parquet")
 })
 
 test_that("clearing 'geocoded' without force = TRUE errors and removes nothing", {
@@ -31,7 +32,7 @@ test_that("clearing 'geocoded' without force = TRUE errors and removes nothing",
     clear_geocoding_cache(dir, what = "geocoded"),
     "force"
   )
-  expect_true(file.exists(file.path(dir, "geocoded_cache.rds")))
+  expect_true(file.exists(file.path(dir, "geocoded_cache.parquet")))
 })
 
 test_that("clearing 'geocoded' with force = TRUE removes it", {
@@ -40,8 +41,8 @@ test_that("clearing 'geocoded' with force = TRUE removes it", {
 
   res <- suppressMessages(clear_geocoding_cache(dir, what = "geocoded", force = TRUE))
 
-  expect_false(file.exists(file.path(dir, "geocoded_cache.rds")))
-  expect_equal(basename(res$removed), "geocoded_cache.rds")
+  expect_false(file.exists(file.path(dir, "geocoded_cache.parquet")))
+  expect_equal(basename(res$removed), "geocoded_cache.parquet")
 })
 
 test_that("what = 'all' with force = TRUE clears every cache file", {
@@ -63,7 +64,7 @@ test_that("clearing 'progress' reports how many chunks would be discarded", {
     clear_geocoding_cache(dir, what = "progress"),
     "3 chunk"
   )
-  expect_false(file.exists(file.path(dir, "geocoding_progress.rds")))
+  expect_false(file.exists(file.path(dir, "geocoding_progress.parquet")))
 })
 
 test_that("already-missing cache files are reported as skipped, not an error", {
@@ -74,7 +75,7 @@ test_that("already-missing cache files are reported as skipped, not an error", {
   res <- suppressMessages(clear_geocoding_cache(dir, what = "status"))
 
   expect_length(res$removed, 0L)
-  expect_equal(basename(res$skipped), "status_cache.rds")
+  expect_equal(basename(res$skipped), "status_cache.parquet")
 })
 
 test_that("invalid what values are rejected", {

@@ -10,7 +10,7 @@ load_and_merge_cache(unique_schools, save_path)
 \item{unique_schools}{A data frame of unique schools with at least a
 \code{school_name} column.}
 
-\item{save_path}{Character scalar.  Full path to the \code{.rds} cache file
+\item{save_path}{Character scalar.  Full path to the \code{.parquet} cache file
 written by \code{run_full_geocoding}.}
 }
 \value{
@@ -18,7 +18,7 @@ The \code{unique_schools} data frame augmented with cached geocoding
   columns where available.
 }
 \description{
-Reads a previously saved \code{.rds} cache file (if it exists) and fills
+Reads a previously saved cache file (if it exists) and fills
 in \code{place_id}, coordinates, and address fields for any schools that
 were already geocoded.  Schools not found in the cache are left untouched
 so that subsequent geocoding steps can handle them.

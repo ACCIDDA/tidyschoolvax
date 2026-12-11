@@ -2,7 +2,9 @@
 #
 # Policy: intermediate tables (anything a later step reads) are Parquet, which
 # keeps column types and is small; CSV is for tables a person opens (review
-# files, the final cleaned data); RDS is kept only for caches that are R lists.
+# files, the final cleaned data); RDS is kept only for objects that carry R
+# attributes (the NCES reference). Caches that cost API requests to rebuild
+# (geocoded, status and progress) are Parquet too: see .write_cache_table().
 
 #' Write a table in one of the pipeline's formats
 #'
@@ -59,7 +61,7 @@ read_pipeline_table <- function(stem, allow_csv = FALSE) {
       stop("Package 'arrow' is required to read Parquet files. ",
            "Install with: install.packages('arrow')", call. = FALSE)
     }
-    return(as.data.frame(arrow::read_parquet(parquet)))
+    return(.unwrap_arrow_lists(as.data.frame(arrow::read_parquet(parquet))))
   }
   for (ext in c(".rds", ".RDS")) {
     p <- paste0(stem, ext)
@@ -98,4 +100,104 @@ read_cleaned_data <- function(path) {
   spec <- do.call(readr::cols, c(known[intersect(names(known), header)],
                                  list(.default = readr::col_guess())))
   readr::read_csv(path, col_types = spec)
+}
+
+# ------------------------------------------------------------------------------
+# Caches that cost API requests to rebuild
+# ------------------------------------------------------------------------------
+
+# arrow returns list columns as `arrow_list`, which dplyr::bind_rows() cannot
+# combine with the plain lists a fresh API result carries. Convert them back.
+#' @keywords internal
+.unwrap_arrow_lists <- function(df) {
+  for (nm in names(df)) {
+    if (inherits(df[[nm]], "arrow_list")) df[[nm]] <- as.list(df[[nm]])
+  }
+  df
+}
+
+# The pre-Parquet name of a cache file: `x.parquet` -> `x.rds`.
+#' @keywords internal
+.legacy_rds_path <- function(path) sub("\\.parquet$", ".rds", path)
+
+# TRUE if the cache exists as Parquet or as a legacy RDS.
+#' @keywords internal
+.cache_exists <- function(path) file.exists(path) || file.exists(.legacy_rds_path(path))
+
+#' Read a cache table (Parquet, or a legacy RDS beside it)
+#'
+#' @param path Path of the \code{.parquet} cache. If it does not exist the
+#'   \code{.rds} of the same name is read, so caches built before the switch to
+#'   Parquet keep working; the next write converts them.
+#' @return A tibble, or \code{NULL} if neither file exists.
+#' @keywords internal
+.read_cache_table <- function(path) {
+  if (file.exists(path)) {
+    if (!requireNamespace("arrow", quietly = TRUE)) {
+      stop("Package 'arrow' is required to read Parquet files. ",
+           "Install with: install.packages('arrow')", call. = FALSE)
+    }
+    return(tibble::as_tibble(.unwrap_arrow_lists(
+      as.data.frame(arrow::read_parquet(path))
+    )))
+  }
+  legacy <- .legacy_rds_path(path)
+  if (file.exists(legacy)) return(readRDS(legacy))
+  NULL
+}
+
+#' Write a cache table as Parquet
+#'
+#' The file is written to a temporary name and renamed, so an interrupted write
+#' never leaves a truncated cache. A legacy \code{.rds} of the same name is
+#' removed once the Parquet is in place (one file per table).
+#'
+#' @param x A data frame. List columns (the nested Google response) are kept.
+#' @param path Path of the \code{.parquet} file to write.
+#' @return \code{path}, invisibly.
+#' @keywords internal
+.write_cache_table <- function(x, path) {
+  if (!requireNamespace("arrow", quietly = TRUE)) {
+    stop("Package 'arrow' is required to write Parquet files. ",
+         "Install with: install.packages('arrow')", call. = FALSE)
+  }
+  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+  codec <- if (isTRUE(arrow::codec_is_available("zstd"))) "zstd" else "snappy"
+  tmp <- paste0(path, ".tmp")
+  on.exit(unlink(tmp), add = TRUE)
+  arrow::write_parquet(as.data.frame(x), tmp, compression = codec)
+  if (!file.rename(tmp, path)) {
+    stop("Could not write cache: ", path, call. = FALSE)
+  }
+  legacy <- .legacy_rds_path(path)
+  if (file.exists(legacy)) unlink(legacy)
+  invisible(path)
+}
+
+# The progress of an interrupted geocoding run: every finished chunk's result
+# in one Parquet table, tagged with its chunk index in `.chunk`.
+#' @keywords internal
+.write_progress <- function(results_list, path) {
+  if (length(results_list) == 0L) return(invisible(path))
+  .write_cache_table(dplyr::bind_rows(results_list, .id = ".chunk"), path)
+}
+
+# Inverse of .write_progress(). Returns list(processed_chunks, results_list),
+# or NULL if there is no progress file. Reads a legacy RDS progress file too.
+#' @keywords internal
+.read_progress <- function(path) {
+  if (file.exists(path)) {
+    tbl <- .read_cache_table(path)
+    chunk <- as.character(tbl$.chunk)
+    tbl$.chunk <- NULL
+    results_list <- split(tbl, factor(chunk, levels = unique(chunk)))
+    results_list <- lapply(results_list, tibble::as_tibble)
+    return(list(processed_chunks = as.integer(names(results_list)),
+                results_list = results_list))
+  }
+  legacy <- .legacy_rds_path(path)
+  if (file.exists(legacy)) {
+    return(tryCatch(readRDS(legacy), error = function(e) NULL))
+  }
+  NULL
 }

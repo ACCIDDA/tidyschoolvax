@@ -47,7 +47,7 @@ expects); \code{df} is returned with its original column names intact.}
 \description{
 Thin wrapper around \code{\link{run_full_geocoding}} that geocodes just
 enough to attach a \code{place_id} to each row with a usable address,
-reusing the same on-disk cache (\code{geocoded_cache.rds}) that the
+reusing the same on-disk cache (\code{geocoded_cache.parquet}) that the
 pipeline's final geocoding pass reads from later — so calling this early
 does not meaningfully increase Google API usage, it just moves the calls
 earlier so the identity is available in time to be used for matching.

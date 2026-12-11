@@ -25,11 +25,11 @@ Invisibly, a list with \code{removed} and \code{skipped} (file
 }
 \description{
 Deletes some or all of the three cache files a state's \code{state_geo_dir}
-accumulates: \code{geocoded_cache.rds} (place_id/coordinates/address, from
+accumulates: \code{geocoded_cache.parquet} (place_id/coordinates/address, from
 \code{\link{run_full_geocoding}} and \code{\link{resolve_school_place_ids}}),
-\code{status_cache.rds} (\code{business_status}/\code{google_place_name},
+\code{status_cache.parquet} (\code{business_status}/\code{google_place_name},
 from \code{\link{run_school_status_with_cache}} and
-\code{\link{add_google_name_variants}}), and \code{geocoding_progress.rds}
+\code{\link{add_google_name_variants}}), and \code{geocoding_progress.parquet}
 (resume state for an interrupted geocoding run).
 }
 \details{

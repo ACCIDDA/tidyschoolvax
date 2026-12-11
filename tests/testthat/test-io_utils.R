@@ -73,3 +73,71 @@ test_that("read_cleaned_data() reads tables that lack some of the known columns 
   expect_no_warning(x <- read_cleaned_data(file.path(d, "excluded.csv")))
   expect_identical(x$exclusion_reason, "zero_enrollment")
 })
+
+
+# ---- caches that cost API requests to rebuild --------------------------------------
+
+test_that("cache tables round-trip as Parquet, nested Google columns included", {
+  skip_if_not_installed("arrow")
+  path <- file.path(tempfile("cache_"), "geocoded_cache.parquet")
+  x <- tibble::tibble(
+    school_name = c("A", "B"), place_id = c("p1", NA), lat = c(40.1, NA),
+    types = list(c("school", "point_of_interest"), NULL),
+    address_components = list(
+      tibble::tibble(long_name = "1 Main", short_name = "1 Main", types = list("street_number")),
+      NULL)
+  )
+  .write_cache_table(x, path)
+  expect_true(file.exists(path))
+  expect_false(file.exists(paste0(path, ".tmp")))
+  y <- .read_cache_table(path)
+  expect_s3_class(y, "tbl_df")
+  expect_equal(y$place_id, x$place_id)
+  expect_equal(y$lat, x$lat)
+  expect_equal(y$types[[1]], x$types[[1]])
+  expect_false(inherits(y$types, "arrow_list"))
+  expect_equal(y$address_components[[1]]$long_name, "1 Main")
+  # a fresh API result (plain lists) binds onto a cache read back from disk
+  expect_equal(nrow(dplyr::bind_rows(x, y)), 4L)
+})
+
+test_that("a legacy .rds cache is read, and replaced by Parquet on the next write", {
+  skip_if_not_installed("arrow")
+  dir <- tempfile("cache_"); dir.create(dir)
+  path <- file.path(dir, "status_cache.parquet")
+  saveRDS(data.frame(place_id = "p1", business_status = "OPERATIONAL"),
+          file.path(dir, "status_cache.rds"))
+  expect_true(.cache_exists(path))
+  expect_equal(.read_cache_table(path)$place_id, "p1")
+
+  .write_cache_table(data.frame(place_id = c("p1", "p2")), path)
+  expect_true(file.exists(path))
+  expect_false(file.exists(file.path(dir, "status_cache.rds")))   # one file per table
+  expect_equal(.read_cache_table(path)$place_id, c("p1", "p2"))
+})
+
+test_that("a missing cache reads as NULL", {
+  path <- file.path(tempfile("cache_"), "none.parquet")
+  expect_false(.cache_exists(path))
+  expect_null(.read_cache_table(path))
+  expect_null(.read_progress(path))
+})
+
+test_that("geocoding progress round-trips by chunk, and a legacy RDS is still read", {
+  skip_if_not_installed("arrow")
+  dir <- tempfile("cache_"); dir.create(dir)
+  path <- file.path(dir, "geocoding_progress.parquet")
+  res <- list("2" = tibble::tibble(school_name = c("C", "D"), lat = c(1, 2)),
+              "5" = tibble::tibble(school_name = "E", lat = 3))
+  .write_progress(res, path)
+  back <- .read_progress(path)
+  expect_equal(back$processed_chunks, c(2L, 5L))
+  expect_equal(names(back$results_list), c("2", "5"))
+  expect_equal(back$results_list[["2"]]$school_name, c("C", "D"))
+  expect_false(".chunk" %in% names(back$results_list[["5"]]))
+
+  legacy <- file.path(dir, "old", "geocoding_progress.parquet"); dir.create(dirname(legacy))
+  saveRDS(list(processed_chunks = 1:2, results_list = list(a = 1)),
+          file.path(dirname(legacy), "geocoding_progress.rds"))
+  expect_equal(.read_progress(legacy)$processed_chunks, 1:2)
+})
