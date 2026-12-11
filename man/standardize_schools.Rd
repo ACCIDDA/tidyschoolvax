@@ -24,7 +24,9 @@ standardize_schools(
   nces_cache_dir = temp_data_dir,
   api_log_dir = file.path(dirname(dirname(state_dir)), "checks", "tidyschoolvax",
     "api_logs"),
-  places_qps = 8
+  places_qps = 8,
+  review_dir = file.path(dirname(dirname(state_dir)), "checks", "tidyschoolvax",
+    basename(state_dir))
 )
 }
 \arguments{
@@ -44,8 +46,11 @@ tables \code{kinder_dat}, \code{greatschools_dat} and \code{doe_dat}
 (\code{.parquet}, or \code{.rds} from an earlier run). They default to
 \code{temp_data_dir}, where the pipeline writes them.}
 
-\item{state_school_dir}{Path to the directory holding the optional third data
-source (\code{other_dat.csv} / \code{.xlsx}); \code{NULL} (default) for none.}
+\item{state_school_dir}{Optional extra directory to look in for the third data
+source, \code{other_dat.csv} / \code{.xlsx}. It is read from
+\code{temp_data_dir}, where the download script writes it; this directory
+is only searched if it is not there (scripts written before it moved).
+Default \code{NULL}.}
 
 \item{addr_source_pref}{Character.  Address source to prefer as the primary
 address in the output.  One of \code{"greatschools"} (default),

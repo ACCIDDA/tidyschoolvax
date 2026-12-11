@@ -14,8 +14,8 @@ setup_other_sourcedata(
 for in \code{state_school_dir} (default
 \code{c("other_dat.csv", "other_dat.xlsx")}).}
 
-\item{state_school_dir}{Path to the directory that may contain the third
-data source file.}
+\item{state_school_dir}{One or more directories that may contain the third
+data source file, searched in order; the first file found is read.}
 }
 \value{
 The standardized data frame if a file was found and passed

@@ -60,3 +60,27 @@ test_that("the default API-log folder of standardize_schools() is the one setup_
   default <- eval(formals(standardize_schools)$api_log_dir, list(state_dir = p$state_dir))
   expect_identical(normalizePath(default, mustWork = FALSE), normalizePath(p$api_log_dir))
 })
+
+test_that("the default review folder of standardize_schools() is the one setup_paths() makes", {
+  p <- setup_paths(withr::local_tempdir(), "xx")
+  default <- eval(formals(standardize_schools)$review_dir, list(state_dir = p$state_dir))
+  expect_identical(normalizePath(default, mustWork = FALSE), normalizePath(p$review_dir))
+})
+
+test_that("the third school source is read from processed/, with state_school_dir as a fallback", {
+  p <- setup_paths(withr::local_tempdir(), "xx")
+  dir.create(p$state_school_dir, recursive = TRUE)
+  school <- data.frame(school_name = "Oak Elementary School", street = "1 Oak St", city = "Towson",
+                       county = "Baltimore", state = "MD", zip = "21204",
+                       school_type = "public", grades = "K-5")
+  read <- function(dirs) suppressMessages(setup_other_sourcedata(state_school_dir = dirs))
+
+  expect_null(read(NULL))
+  expect_null(read(c(p$temp_data_dir, p$state_school_dir)))
+
+  readr::write_csv(school, file.path(p$state_school_dir, "other_dat.csv"))     # old location
+  expect_equal(nrow(read(c(p$temp_data_dir, p$state_school_dir))), 1L)
+
+  readr::write_csv(rbind(school, school), file.path(p$temp_data_dir, "other_dat.csv"))
+  expect_equal(nrow(read(c(p$temp_data_dir, p$state_school_dir))), 2L)          # processed/ wins
+})

@@ -86,8 +86,8 @@ download_agnostic_data(
 # 3. Standardize school names, assign unique IDs, and geocode
 school_vax_joined <- standardize_schools(
   state_id         = "ca",
-  state_school_dir = state_school_dir,
   temp_data_dir    = temp_data_dir,   # the parsed tables are read from here
+  review_dir       = review_dir,      # unmatched_school_review.csv goes here
   state_geo_dir    = state_geo_dir,
   state_dir        = state_dir,
   addr_source_pref = "kinder"
@@ -114,10 +114,12 @@ never merged, since duplicate removal and the DQA checks assume one series), and
 labelled `cleaned_data_all_types.csv` is written to `clean_data_dir`. VaxView, which is MMR-only,
 is added only to series named `mmr*` unless `include_vaxview` says otherwise.
 
-Alongside `cleaned_data`, `run_final_formatting()` saves `cleaned_data_excluded_rows` (every row left
-out, with an `exclusion_reason` and its original values) and `cleaned_data_years_by_school` (one row per
-school and vaccine type, a column per year, flags for duplicate and missing years; also available as
-`summarise_years_by_school()`).
+Alongside `cleaned_data`, `run_final_formatting()` saves the excluded rows (every row left out, with an
+`exclusion_reason` and its original values) and `cleaned_data_years_by_school` (one row per school and
+vaccine type, a column per year, flags for duplicate and missing years; also available as
+`summarise_years_by_school()`). With several types or `series_subfolder = TRUE`, as above, both are
+written at the top of `clean_data_dir`, the first as `cleaned_data_excluded_rows_all_types`. A single
+type without `series_subfolder` writes `cleaned_data_excluded_rows` beside `cleaned_data`.
 
 See `vignette("preprocessing-orchestration", package = "tidyschoolvax")` for a complete, annotated walkthrough.
 
@@ -191,6 +193,7 @@ data_processing/                     intermediate data only
     ├── processed/                I  everything the pipeline makes
     │     kinder_dat, doe_dat, greatschools_dat          .parquet
     │     kinder_vaccination_clean_02, _03               .parquet
+    │     other_dat (optional third source)              .csv or .xlsx
     │     nces_reference_<st>.rds
     │     step reports                                   .csv
     └── geocoding/                T  geocoded_cache.parquet, status_cache.parquet
@@ -202,8 +205,8 @@ output/tidyschoolvax/<st>/        T  final outputs
 │     cleaned_data.csv
 │     obs, locations, obs_populations, linkage_key       .parquet
 ├── cleaned_data_all_types.csv                    states with 2+ series
-├── cleaned_data_excluded_rows_all_types.csv      states with 2+ series
-└── cleaned_data_years_by_school.csv              states with 2+ series
+├── cleaned_data_excluded_rows_all_types.csv
+└── cleaned_data_years_by_school.csv
 
 checks/tidyschoolvax/
 ├── <st>/<series>/                T  data-quality flags (.csv)
@@ -211,12 +214,14 @@ checks/tidyschoolvax/
 └── api_logs/                     T  Google API call logs
 ```
 
-- **Rule of thumb:** `raw/` is what was received, `processed/` is what the pipeline made. The
-  pipeline reads only from `processed/`, `raw/manual/` and `shared/`.
+- **Rule of thumb:** `raw/` is what was received, `processed/` is what the pipeline made.
+  `01_download.R` reads `raw/`; later steps read `processed/`, `geocoding/`, `raw/manual/` and
+  `shared/`.
 - **Source folders:** `setup_paths()` does not create `raw/<source>/`. Each `01_download.R` creates
   the ones its state uses and puts the files directly in them.
-- **One series:** a state with a single series has `cleaned_data_excluded_rows.csv` and
-  `cleaned_data_years_by_school.csv` inside its series folder, and no stacked files.
+- **One series:** with `series_subfolder = TRUE`, a single series still writes the excluded-rows
+  and years-by-school tables at the top of the state's output folder; only
+  `cleaned_data_all_types.csv` needs two or more.
 - **Formats:** Parquet for intermediates, model inputs and the geocoding caches; CSV for final tables
   and anything a person opens; RDS only for the NCES reference.
 - **Interrupted geocoding:** `geocoding_progress.parquet` stays in `geocoding/` until a run finishes.
