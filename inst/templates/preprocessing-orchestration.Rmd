@@ -107,7 +107,8 @@ tidyschoolvax::download_agnostic_data(
   state            = state,
   state_name       = state_name,
   greatschools_dir = temp_data_dir,   # the scraped table is written to processed/
-  vaxview_dir      = vaxview_dir
+  vaxview_dir      = vaxview_dir,
+  nces_dir         = nces_dir
 )
 ```
 
@@ -159,6 +160,7 @@ school_vax_joined <- tidyschoolvax::standardize_schools(
   review_dir       = review_dir,      # unmatched_school_review.csv goes here
   state_geo_dir    = state_geo_dir,
   state_dir        = state_dir,
+  nces_cache_dir   = nces_dir,
   addr_source_pref = addr_source_pref,
   parallel         = TRUE,
   parallel_cache   = TRUE,
@@ -188,6 +190,10 @@ check_expected_files(
 # State-Specific Fixes
 
 Apply any state-specific data cleaning rules before final formatting.
+This is also where the state's script chooses the enrollment denominator
+(`denominator` in `standardize_kinder_format()`): the state's counts, NCES
+counts, or the state's with NCES filling the gaps. See "Choosing a
+denominator source" in the package README.
 
 ```{r step-3-state-cleaning}
 cat("Step 3: State-specific data cleaning...\n")

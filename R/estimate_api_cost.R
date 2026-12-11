@@ -124,10 +124,12 @@ estimate_api_cost <- function(state_id,
     keep <- list.files(state_geo_dir, full.names = TRUE)
     if (length(keep) > 0L) file.copy(keep, sandbox_geo, recursive = TRUE)
   }
-  # NCES is public data, so its reference is kept even when the caches are not
+  # The NCES downloads and reference and the Census town boundaries are public
+  # data that costs nothing, so they are kept even when the caches are not
   if (!is.null(temp_data_dir) && dir.exists(temp_data_dir)) {
-    nces <- list.files(temp_data_dir, pattern = "^nces_reference_.*\\.rds$", full.names = TRUE)
-    if (length(nces) > 0L) file.copy(nces, sandbox_temp)
+    public <- list.files(temp_data_dir, pattern = "^(nces_|town_boundaries_).*\\.rds$",
+                         full.names = TRUE)
+    if (length(public) > 0L) file.copy(public, sandbox_temp)
   }
 
   # A missed call site would fail on this key instead of using (and billing) yours.

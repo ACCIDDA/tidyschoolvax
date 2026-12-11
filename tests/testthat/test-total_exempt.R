@@ -19,9 +19,18 @@ test_that("standardize_kinder_format() adds total_exempt only when requested", {
   expect_false("total_exempt" %in% names(without_total))
 })
 
-test_that("total_exempt_col is the last argument of the exported functions", {
-  # Adding it must not shift the meaning of existing positional calls.
-  expect_equal(tail(names(formals(standardize_kinder_format)), 1), "total_exempt_col")
+test_that("total_exempt_col is added after the original arguments of the exported functions", {
+  # Adding it must not shift the meaning of existing positional calls. Later
+  # arguments (the denominator options) go after it for the same reason.
+  sk_args <- names(formals(standardize_kinder_format))
+  expect_equal(sk_args[seq_len(which(sk_args == "total_exempt_col"))],
+               c("df", "cnty_id_col", "school_id_col", "year_col", "enrollment_col",
+                 "current_col", "med_exempt_col", "rel_exempt_col", "delayed_col",
+                 "school_name_col", "county_name_col", "vaccine_type_col",
+                 "school_type_col", "school_level_col", "level_code_col",
+                 "excluded_note_col", "addr_clean_col", "city_col", "zip_col",
+                 "state_col", "business_status_col", "lat_col", "lon_col",
+                 "total_exempt_col"))
   expect_equal(tail(names(formals(dqa_fix_invalid_values)), 1), "total_exempt_col")
 })
 

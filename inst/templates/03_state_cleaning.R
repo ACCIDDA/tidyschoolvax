@@ -290,6 +290,38 @@ dplyr::left_join(
 #     med_exempt / rel_exempt are NA. total_exempt must be a COUNT, not a rate.
 #   - If your state reports no exemption data, the placeholders below let the
 #     required mappings still be passed safely.
+#
+# Denominators and rates:
+#   - If your state reports RATES rather than counts, pass `rate_col` (and
+#     `exempt_rate_col` for a combined exemption rate) instead of
+#     `current_col` / `total_exempt_col`. Counts are then rate x enrollment.
+#     Rates must be proportions (0-1); convert percentages first.
+#   - `denominator` chooses the enrollment (see "Choosing a denominator
+#     source" in the package README):
+#       "state"           (default) the state reports counts, or another state
+#                         source has them (join it above)
+#       "state_then_nces" state counts with gaps; NCES fills only those rows
+#       "nces"            the state reports rates and nothing else
+#     The NCES counts were added in step 2 (`nces_k_enrollment`). Each row's
+#     source is recorded in `enrollment_source` ("state", "nces_ccd" public,
+#     "nces_pss" private, "nces_pss_imputed" private in a PSS off-year,
+#     "manual"). NCES has no public-school count for the newest years (CCD
+#     lags 1-2 years); those rows have no enrollment. PSS is biennial, so
+#     private schools' off-years are filled from the editions either side. With
+#     "nces", check step 2's NCES links first (nces_id in _02).
+#
+# Enrollment fixes: step 4 flags enrollment outliers (deviation >100% from a
+# school's mean; >=10x its median) and shows the NCES count beside each one.
+# Where the state's count is wrong, list the fix here and pass it as
+# `enrollment_overrides`: school_id and year as step 4 shows them, and the
+# count to use, or "nces" for the NCES count. Overridden rows get
+# enrollment_source = "manual", and rate-based counts are recomputed from the
+# fixed enrollment.
+# enrollment_overrides <- data.frame(
+#   school_id  = c(1234, 5678),
+#   year       = c(2017, 2022),
+#   enrollment = c("46", "nces")
+# )
 
 # GENERIC — ensure required exemption columns exist even when the state does
 # not report them.
@@ -311,6 +343,10 @@ kinder_dat <- standardize_kinder_format(
   med_exempt_col      = "med_exempt",        # CUSTOMIZE: column of medical exemption counts
   rel_exempt_col      = "rel_exempt",        # CUSTOMIZE: column of religious exemption counts
   # total_exempt_col  = "total_exempt",      # CUSTOMIZE: combined exemption counts (only if no med/rel split)
+  # rate_col          = "rate",              # CUSTOMIZE: instead of current_col, if the state reports rates
+  # exempt_rate_col   = "exempt_rate",       # CUSTOMIZE: instead of total_exempt_col, if exemptions are rates
+  # denominator       = "state",             # or "nces" / "state_then_nces"
+  # enrollment_overrides = enrollment_overrides,  # see "Enrollment fixes" above
   school_name_col     = "school_name_orig",
   county_name_col     = "county_std",
   vaccine_type_col    = "category",          # CUSTOMIZE if column name differs

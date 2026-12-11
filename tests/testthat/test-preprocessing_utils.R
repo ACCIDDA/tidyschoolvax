@@ -262,3 +262,14 @@ test_that("clean_greatschools_data(po_box_action = 'keep') leaves PO Box rows al
 test_that("clean_greatschools_data() rejects an unknown po_box_action", {
   expect_error(clean_greatschools_data(.fake_gs(), "md", po_box_action = "nope"))
 })
+
+test_that("clean_kinder_data reads an address, city and ZIP from the vaccination records", {
+  k <- data.frame(year_source = "2023-2024", school_name = "Mead Elementary School",
+                  school_type = "public", address = "75 Ford Street", city = "ansonia",
+                  zip = "06401", county = "new haven county", vaccine_type = "mmr",
+                  vaccine_coverage = 98.8, stringsAsFactors = FALSE)
+  r <- clean_kinder_data(k)
+  expect_true(r$kinder_has_addr)
+  expect_equal(r$data$zip_kinder, "06401")
+  expect_equal(r$data$city_kinder, "ansonia")
+})

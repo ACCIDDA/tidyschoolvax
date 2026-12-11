@@ -25,6 +25,8 @@ standardize_schools(
   api_log_dir = file.path(dirname(dirname(state_dir)), "checks", "tidyschoolvax",
     "api_logs"),
   places_qps = 8,
+  town_check = TRUE,
+  town_max_dist_m = 2000,
   review_dir = file.path(dirname(dirname(state_dir)), "checks", "tidyschoolvax",
     basename(state_dir))
 )
@@ -103,8 +105,13 @@ remaining places to the paid Google Places API.  See
 falls back to Google for every school.  NCES data is pulled from the year
 before the first year of vaccination data onward.}
 
-\item{nces_cache_dir}{Directory for the cached NCES reference file
-(defaults to \code{temp_data_dir}; it is public data, so it is not tracked).}
+\item{nces_cache_dir}{Directory holding the NCES files: the school
+directories and kindergarten counts downloaded in step 1 by
+\code{\link{download_agnostic_data}} (see
+\code{\link{download_nces_directories}}) and the NCES reference. Defaults
+to \code{temp_data_dir} (\code{setup_paths()$nces_dir}); it is public
+data, so it is not tracked. If the files are missing or don't reach back
+far enough, they are downloaded here.}
 
 \item{api_log_dir}{Directory for the Google API call logs written at the
 end of the run (see \code{\link{write_api_log}}), even if the run errors.
@@ -116,6 +123,20 @@ writing the log.}
 \item{places_qps}{Positive numeric. Maximum Google Places requests per
 second (default \code{8}); see \code{\link{run_school_status_with_cache}}.}
 
+\item{town_check}{Logical (default \code{TRUE}). When the vaccination
+records report a town (a \code{city} or \code{city_kinder} column), keep
+same-named schools in different towns apart, try a town-level name match
+before the county-level ones, and reject any match whose school lies more
+than \code{town_max_dist_m} outside the record's town (Census county
+subdivisions and places, downloaded once per state into
+\code{temp_data_dir}). Rejected records stay unmatched and are listed in
+\code{town_check_rejected.csv}. A town that isn't a Census town (for
+example a city neighbourhood) is not checked. No effect when records
+have no town.}
+
+\item{town_max_dist_m}{Metres a matched school may lie outside the
+record's town (default 2000).}
+
 \item{review_dir}{Directory \code{unmatched_school_review.csv} is written to,
 the table of schools that matched no reference school. It defaults to
 \code{checks/tidyschoolvax/<st>} in the project root (the
@@ -126,7 +147,23 @@ too.}
 \value{
 The final cleaned \code{data.frame} (invisibly).  The same object is
   also written to \code{temp_data_dir} as
-  \code{kinder_vaccination_clean_02.parquet}.
+  \code{kinder_vaccination_clean_02.parquet}.  Besides the matched school's
+  reference columns (\code{city}, \code{addr_clean}, \code{lat},
+  \code{lon}, ...), each row keeps two identity columns:
+  \describe{
+    \item{\code{city_vacc}}{The town reported on the vaccination record
+      itself (\code{NA} if the state's file has no \code{city} column).
+      \code{city} is the matched school's town, so the two can be compared
+      to catch matches to a same-name school elsewhere.}
+    \item{\code{nces_id}, \code{nces_source}}{The NCES school ID
+      (\code{ncessch} for public schools, \code{ppin} for private) and
+      its source (\code{"nces_ccd"} or \code{"nces_pss"}) when the matched
+      school was linked to NCES during the status lookup; \code{NA}
+      otherwise, including when \code{use_nces = FALSE}.}
+    \item{\code{nces_k_enrollment}}{The NCES kindergarten count for the
+      school and year (see \code{\link{attach_enrollment}}); \code{NA}
+      when there is none, and not added when \code{use_nces = FALSE}.}
+  }
 }
 \description{
 Orchestrates all steps of school name standardization for a given state:
