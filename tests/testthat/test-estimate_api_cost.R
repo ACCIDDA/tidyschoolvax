@@ -260,6 +260,9 @@ test_that("estimate_api_cost() runs the pipeline in a sandbox, in dry-run mode, 
   expect_false(startsWith(seen$args$state_geo_dir, geo))         # a copy, not the real folder
   expect_false(startsWith(seen$args$temp_data_dir, proc))
   expect_true(seen$cache_copied && seen$nces_copied && seen$nces_in_temp)
+  # the unmatched-school table lands in the sandbox, not in the real checks/
+  expect_identical(dirname(seen$args$review_dir), dirname(seen$args$state_geo_dir))
+  expect_true(proc %in% seen$args$state_school_dir)      # real other_dat is still found
   # what the caller sees afterwards
   expect_false(.api_dry_run())
   expect_equal(Sys.getenv("GOOGLEGEO_API_KEY"), "my-real-key")

@@ -87,7 +87,7 @@ estimate_api_cost <- function(state_id,
                               kinder_dir,
                               greatschools_dir,
                               doe_dir,
-                              state_school_dir,
+                              state_school_dir = NULL,
                               state_geo_dir,
                               state_dir,
                               addr_source_pref = "greatschools",
@@ -101,7 +101,7 @@ estimate_api_cost <- function(state_id,
                               ...) {
 
   fixed <- c("parallel", "parallel_cache", "api_qps", "api_log_dir",
-             "state_dir", "state_geo_dir", "nces_cache_dir")
+             "state_dir", "state_geo_dir", "nces_cache_dir", "review_dir")
   clash <- intersect(names(list(...)), fixed)
   if (length(clash) > 0L) {
     stop("estimate_api_cost() sets ", paste(clash, collapse = ", "), " itself.", call. = FALSE)
@@ -143,7 +143,9 @@ estimate_api_cost <- function(state_id,
       kinder_dir       = kinder_dir,
       greatschools_dir = greatschools_dir,
       doe_dir          = doe_dir,
-      state_school_dir = state_school_dir,
+      # the sandbox processed/ is empty, so point at the real one (read only)
+      state_school_dir = c(temp_data_dir, file.path(state_dir, "processed"), state_school_dir),
+      review_dir       = file.path(sandbox, "checks"),
       temp_data_dir    = sandbox_temp,
       state_geo_dir    = sandbox_geo,
       state_dir        = file.path(sandbox, "state"),

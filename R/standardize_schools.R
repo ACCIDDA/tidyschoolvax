@@ -31,10 +31,19 @@
 #'   tables \code{kinder_dat}, \code{greatschools_dat} and \code{doe_dat}
 #'   (\code{.parquet}, or \code{.rds} from an earlier run). They default to
 #'   \code{temp_data_dir}, where the pipeline writes them.
-#' @param state_school_dir Path to the directory holding the optional third data
-#'   source (\code{other_dat.csv} / \code{.xlsx}); \code{NULL} (default) for none.
+#' @param state_school_dir Optional extra directory to look in for the third data
+#'   source, \code{other_dat.csv} / \code{.xlsx}. It is read from
+#'   \code{temp_data_dir}, where the download script writes it; this directory
+#'   is only searched if it is not there (scripts written before it moved).
+#'   Default \code{NULL}.
 #' @param state_dir Path to the state-level root directory (used for QC
 #'   reports are written to \code{temp_data_dir}).
+#' @param review_dir Directory \code{unmatched_school_review.csv} is written to,
+#'   the table of schools that matched no reference school. It defaults to
+#'   \code{checks/tidyschoolvax/<st>} in the project root (the
+#'   \code{review_dir} from \code{\link{setup_paths}}). The other step reports stay in
+#'   \code{temp_data_dir}. \code{NULL} writes the table to \code{temp_data_dir}
+#'   too.
 #' @param addr_source_pref Character.  Address source to prefer as the primary
 #'   address in the output.  One of \code{"greatschools"} (default),
 #'   \code{"doe"}, \code{"third"}, or \code{"kinder"}.
@@ -127,7 +136,8 @@ standardize_schools <- function(state_id,
                                 use_nces = TRUE,
                                 nces_cache_dir = temp_data_dir,
                                 api_log_dir = file.path(dirname(dirname(state_dir)), "checks", "tidyschoolvax", "api_logs"),
-                                places_qps = 8) {
+                                places_qps = 8,
+                                review_dir = file.path(dirname(dirname(state_dir)), "checks", "tidyschoolvax", basename(state_dir))) {
 
   # Count every Google API request this run sends; write the log on exit.
   start_api_log(state = state_id, state_dir = state_dir)
@@ -136,10 +146,10 @@ standardize_schools <- function(state_id,
     on.exit(write_api_log(api_log_dir, status = run_status), add = TRUE)
   }
 
-  # Reviewer-facing QC directory — computed early since Google identity
-  # resolution (Parts 1.5/3.5 below) writes school_renames_detected.csv here
-  # as soon as renames are found, rather than only at the very end.
-  review_dir <- temp_data_dir
+  # The run's step reports (school_renames_detected.csv and so on) stay in
+  # processed/. The unmatched-school table is for a person to fill in, so it goes
+  # to review_dir, with the checks.
+  unmatched_dir <- if (is.null(review_dir)) temp_data_dir else review_dir
   google_api_key <- Sys.getenv("GOOGLEGEO_API_KEY")
 
   # ---- PART 1: Load and clean all data sources --------------------------------
@@ -161,7 +171,7 @@ standardize_schools <- function(state_id,
 
   other_dat <- setup_other_sourcedata(
     other_dat_filenames = c("other_dat.csv", "other_dat.xlsx"),
-    state_school_dir    = state_school_dir
+    state_school_dir    = unique(c(temp_data_dir, state_school_dir))
   )
 
   nces_ref <- if (isTRUE(use_nces)) {
@@ -175,7 +185,8 @@ standardize_schools <- function(state_id,
     greatschools_dat = greatschools_dat, doe_dat = doe_dat, kinder_dat = kinder_dat,
     kinder_has_addr  = kinder_has_addr, other_dat = other_dat,
     state_id         = state_id, state_geo_dir = state_geo_dir,
-    temp_data_dir    = temp_data_dir, state_dir = state_dir, review_dir = review_dir,
+    temp_data_dir    = temp_data_dir, state_dir = state_dir, review_dir = temp_data_dir,
+    unmatched_dir    = unmatched_dir,
     google_api_key   = google_api_key, addr_source_pref = addr_source_pref,
     parallel         = parallel, parallel_cache = parallel_cache, api_qps = api_qps,
     nces_ref         = nces_ref, places_qps = places_qps
@@ -201,6 +212,8 @@ standardize_schools <- function(state_id,
 #'   See \code{\link{standardize_schools}}.
 #' @param review_dir Directory QC reports are written to (normally
 #'   \code{temp_data_dir}).
+#' @param unmatched_dir Directory \code{unmatched_school_review.csv} is written
+#'   to (normally the state's \code{checks/} folder).
 #' @param google_api_key Google Geocoding/Places API key.
 #' @param nces_ref Optional NCES reference (\code{\link{load_nces_reference}})
 #'   used for school status and names before falling back to Google Places.
@@ -214,7 +227,8 @@ standardize_schools <- function(state_id,
                                           state_dir, review_dir, google_api_key,
                                           addr_source_pref = "greatschools",
                                           parallel = FALSE, parallel_cache = TRUE,
-                                          api_qps = 50, nces_ref = NULL, places_qps = 8) {
+                                          api_qps = 50, nces_ref = NULL, places_qps = 8,
+                                          unmatched_dir = review_dir) {
 
   # ==============================================================================
   # PART 2: Build a location-key table per source
@@ -645,7 +659,7 @@ standardize_schools <- function(state_id,
       nces_ref = nces_ref
     )
     if (nrow(unmatched_review) > 0L) {
-      write_report(unmatched_review, report_name = "unmatched_school_review", out_dir = review_dir)
+      write_report(unmatched_review, report_name = "unmatched_school_review", out_dir = unmatched_dir)
     }
   }, error = function(e) {
     warning("Could not build the unmatched-school review table: ", conditionMessage(e),

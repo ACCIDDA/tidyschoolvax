@@ -79,18 +79,15 @@ list2env(paths, envir = environment())
 download_agnostic_data(
   state            = "ca",
   state_name       = "California",
-  greatschools_dir = greatschools_dir,
+  greatschools_dir = temp_data_dir,   # the scraped table is written to processed/
   vaxview_dir      = vaxview_dir
 )
 
 # 3. Standardize school names, assign unique IDs, and geocode
 school_vax_joined <- standardize_schools(
   state_id         = "ca",
-  kinder_dir       = kinder_dir,
-  greatschools_dir = greatschools_dir,
-  doe_dir          = doe_dir,
-  state_school_dir = state_school_dir,
-  temp_data_dir    = temp_data_dir,
+  temp_data_dir    = temp_data_dir,   # the parsed tables are read from here
+  review_dir       = review_dir,      # unmatched_school_review.csv goes here
   state_geo_dir    = state_geo_dir,
   state_dir        = state_dir,
   addr_source_pref = "kinder"
@@ -105,20 +102,24 @@ run_final_formatting(
   vaxview_dir          = vaxview_dir,
   general_data_dir     = general_data_dir,
   state_dir            = state_dir,
-  outputs_data_dir     = outputs_data_dir
+  outputs_data_dir     = outputs_data_dir,
+  review_dir           = review_dir,  # data-quality flag files
+  series_subfolder     = TRUE         # one output folder per series
 )
 ```
 
 `vaccine_type_to_keep` also takes several types (e.g. `c("mmr", "all_required")`) or `NULL` for
 every type in the data. Each is then formatted separately into its own subfolder (the series are
 never merged, since duplicate removal and the DQA checks assume one series), and a stacked,
-labelled `cleaned_data_all_types.rds` is written to `clean_data_dir`. VaxView, which is MMR-only,
+labelled `cleaned_data_all_types.csv` is written to `clean_data_dir`. VaxView, which is MMR-only,
 is added only to series named `mmr*` unless `include_vaxview` says otherwise.
 
-Alongside `cleaned_data`, `run_final_formatting()` saves `cleaned_data_excluded_rows` (every row left
-out, with an `exclusion_reason` and its original values) and `cleaned_data_years_by_school` (one row per
-school and vaccine type, a column per year, flags for duplicate and missing years; also available as
-`summarise_years_by_school()`).
+Alongside `cleaned_data`, `run_final_formatting()` saves the excluded rows (every row left out, with an
+`exclusion_reason` and its original values) and `cleaned_data_years_by_school` (one row per school and
+vaccine type, a column per year, flags for duplicate and missing years; also available as
+`summarise_years_by_school()`). With several types or `series_subfolder = TRUE`, as above, both are
+written at the top of `clean_data_dir`, the first as `cleaned_data_excluded_rows_all_types`. A single
+type without `series_subfolder` writes `cleaned_data_excluded_rows` beside `cleaned_data`.
 
 See `vignette("preprocessing-orchestration", package = "tidyschoolvax")` for a complete, annotated walkthrough.
 
@@ -177,20 +178,67 @@ See `vignette("preprocessing-orchestration", package = "tidyschoolvax")` for a c
 | `check_expected_files()` | Verify that expected output files exist after each step |
 | `create_state_download_script()` | Scaffold a new state-specific download script |
 
+## Project File Structure
+
+`setup_paths(project_root, state)` builds this layout in the project that runs the pipeline.
+`T` is tracked in git, `I` is ignored.
+
+```
+data_processing/                     intermediate data only
+├── shared/vaxview/                  national VaxView, one copy for all states
+└── <st>/
+    ├── raw/                      I  files as received
+    │   ├── <source>/                e.g. kindergarten_immunity/, kg_enrollment/
+    │   └── manual/               T  hand-obtained inputs
+    ├── processed/                I  everything the pipeline makes
+    │     kinder_dat, doe_dat, greatschools_dat          .parquet
+    │     kinder_vaccination_clean_02, _03               .parquet
+    │     other_dat (optional third source)              .csv or .xlsx
+    │     nces_reference_<st>.rds
+    │     step reports                                   .csv
+    └── geocoding/                T  geocoded_cache.parquet, status_cache.parquet
+
+source/tidyschoolvax/<st>/        T  01_download.R, 03_state_cleaning.R, runner .Rmd
+
+output/tidyschoolvax/<st>/        T  final outputs
+├── <series>/                        e.g. mmr/, all_required/
+│     cleaned_data.csv
+│     obs, locations, obs_populations, linkage_key       .parquet
+├── cleaned_data_all_types.csv                    states with 2+ series
+├── cleaned_data_excluded_rows_all_types.csv
+└── cleaned_data_years_by_school.csv
+
+checks/tidyschoolvax/
+├── <st>/<series>/                T  data-quality flags (.csv)
+├── <st>/unmatched_school_review.csv
+└── api_logs/                     T  Google API call logs
+```
+
+- **Rule of thumb:** `raw/` is what was received, `processed/` is what the pipeline made.
+  `01_download.R` reads `raw/`; later steps read `processed/`, `geocoding/`, `raw/manual/` and
+  `shared/`.
+- **Source folders:** `setup_paths()` does not create `raw/<source>/`. Each `01_download.R` creates
+  the ones its state uses and puts the files directly in them.
+- **One series:** with `series_subfolder = TRUE`, a single series still writes the excluded-rows
+  and years-by-school tables at the top of the state's output folder; only
+  `cleaned_data_all_types.csv` needs two or more.
+- **Formats:** Parquet for intermediates, model inputs and the geocoding caches; CSV for final tables
+  and anything a person opens; RDS only for the NCES reference.
+- **Interrupted geocoding:** `geocoding_progress.parquet` stays in `geocoding/` until a run finishes.
+- **Model:** `imugap` keeps its own `source/imugap/<st>/`, `output/imugap/<st>/` and
+  `checks/imugap/`; this package does not write them.
+
 ## Repository Structure
 
 ```
 tidyschoolvax/
 ├── R/                      # Package source functions
-├── man/                    # Auto-generated function documentation
-├── vignettes/              # Package vignettes
-│   └── preprocessing-orchestration.Rmd
+├── src/                    # C++ (school-name matching)
+├── man/                    # Function documentation
+├── inst/templates/         # State-specific script templates and orchestration vignette
 ├── tests/                  # Unit tests (testthat)
-├── inst/templates/         # State-specific script templates
-├── 00_preprocessing/       # State-specific preprocessing scripts and raw data
-│   └── states/             # Per-state subdirectories (ca/, md/, nc/, ...)
-├── 01_model/               # Statistical modeling and analysis
-├── 02_visualization/       # Data visualization and reporting
+├── data/                   # Reference data (ZIP/county, VaxView)
+├── docs/                   # Architecture and workflow notes
 ├── DESCRIPTION
 └── NAMESPACE
 ```

@@ -113,8 +113,8 @@ future::plan(future::multisession, workers = max(1L, parallel::detectCores() - 1
 cat("Step 2: Standardize school names, assign unique school and county IDs\n")
 school_vax_joined <- tidyschoolvax::standardize_schools(
   state_id         = state_id,
-  state_school_dir = state_school_dir,
   temp_data_dir    = temp_data_dir,   # the parsed tables are read from here
+  review_dir       = review_dir,      # unmatched_school_review.csv goes here
   state_geo_dir    = state_geo_dir,
   state_dir        = state_dir,
   addr_source_pref = addr_source_pref,

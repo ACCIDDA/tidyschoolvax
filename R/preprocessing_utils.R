@@ -1559,8 +1559,8 @@ clean_greatschools_data <- function(gs_dat, state_abbr,
 #' @param other_dat_filenames Character vector of candidate filenames to look
 #'   for in \code{state_school_dir} (default
 #'   \code{c("other_dat.csv", "other_dat.xlsx")}).
-#' @param state_school_dir Path to the directory that may contain the third
-#'   data source file.
+#' @param state_school_dir One or more directories that may contain the third
+#'   data source file, searched in order; the first file found is read.
 #'
 #' @return The standardized data frame if a file was found and passed
 #'   validation, or \code{NULL} if no matching file exists.
@@ -1571,11 +1571,15 @@ clean_greatschools_data <- function(gs_dat, state_abbr,
 setup_other_sourcedata <- function(other_dat_filenames = c("other_dat.csv", "other_dat.xlsx"),
                                    state_school_dir) {
 
-  other_dat_candidates <- file.path(state_school_dir, other_dat_filenames)
+  other_dat_candidates <- as.character(unlist(
+    lapply(state_school_dir, file.path, other_dat_filenames)
+  ))
   existing_other_dat   <- other_dat_candidates[file.exists(other_dat_candidates)]
 
   has_other_dat  <- length(existing_other_dat) > 0
   other_dat_path <- if (has_other_dat) existing_other_dat[[1]] else NA_character_
+
+  if (has_other_dat) message("Third school source: ", other_dat_path)
 
   other_dat <- if (has_other_dat) {
     ext <- tolower(tools::file_ext(other_dat_path))

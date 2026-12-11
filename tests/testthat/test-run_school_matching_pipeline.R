@@ -472,3 +472,25 @@ test_that(".detect_kinder_county_outliers() ignores single-county schools and ha
   missing_cols <- tibble::tibble(orig_id = "1", school_name_std = "x")
   expect_equal(nrow(tidyschoolvax:::.detect_kinder_county_outliers(missing_cols)), 0L)
 })
+
+test_that("unmatched_dir moves only the unmatched-school review table", {
+  tmp <- tempfile("pipeline_unmatched_"); dir.create(tmp)
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+  geo_dir  <- file.path(tmp, "geo");  dir.create(geo_dir)
+  temp_dir <- file.path(tmp, "temp"); dir.create(temp_dir)
+  checks   <- file.path(tmp, "checks")
+  write_geocode_cache(geo_dir)
+
+  suppressWarnings(suppressMessages(
+    .run_school_matching_pipeline(
+      greatschools_dat = make_gs(), doe_dat = make_doe(), kinder_dat = make_kinder(),
+      kinder_has_addr = FALSE, other_dat = NULL, state_id = "md", state_geo_dir = geo_dir,
+      temp_data_dir = temp_dir, state_dir = tmp, review_dir = temp_dir, unmatched_dir = checks,
+      google_api_key = "unused-in-this-test", addr_source_pref = "greatschools"
+    )
+  ))
+
+  expect_equal(list.files(checks), "unmatched_school_review.csv")
+  expect_false(file.exists(file.path(temp_dir, "unmatched_school_review.csv")))
+  expect_true(file.exists(file.path(temp_dir, "unmatched_schools_final.csv")))
+})

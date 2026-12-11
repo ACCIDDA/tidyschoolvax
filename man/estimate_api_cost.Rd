@@ -9,7 +9,7 @@ estimate_api_cost(
   kinder_dir,
   greatschools_dir,
   doe_dir,
-  state_school_dir,
+  state_school_dir = NULL,
   state_geo_dir,
   state_dir,
   addr_source_pref = "greatschools",
@@ -32,8 +32,11 @@ tables \code{kinder_dat}, \code{greatschools_dat} and \code{doe_dat}
 (\code{.parquet}, or \code{.rds} from an earlier run). They default to
 \code{temp_data_dir}, where the pipeline writes them.}
 
-\item{state_school_dir}{Path to the directory holding the optional third data
-source (\code{other_dat.csv} / \code{.xlsx}); \code{NULL} (default) for none.}
+\item{state_school_dir}{Optional extra directory to look in for the third data
+source, \code{other_dat.csv} / \code{.xlsx}. It is read from
+\code{temp_data_dir}, where the download script writes it; this directory
+is only searched if it is not there (scripts written before it moved).
+Default \code{NULL}.}
 
 \item{state_geo_dir}{Path for geocoding cache files.}
 

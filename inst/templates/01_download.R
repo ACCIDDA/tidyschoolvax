@@ -15,7 +15,8 @@
 #   (create the ones you use: kinder_dir, doe_dir, ...); temp_data_dir
 #   (processed/) holds everything this script produces. Files you export by hand
 #   and cannot re-download go in manual_dir. An optional third school source
-#   (other_dat.csv / .xlsx) goes in state_school_dir.
+#   starts as a raw file in state_school_dir; its table (other_dat.csv / .xlsx)
+#   is written to temp_data_dir.
 #
 #   NOTE: GreatSchools.org and CDC VaxView downloads are handled by the
 #   package function: tidyschoolvax::download_agnostic_data()
@@ -280,8 +281,7 @@
 #                               out_col = "grades")
 
 # GENERIC:
-# readr::write_csv(doe_dat, file.path(doe_dir, "doe_dat.csv"))
-# saveRDS(doe_dat, file.path(doe_dir, "doe_dat.rds"))
+# tidyschoolvax::write_pipeline_table(doe_dat, file.path(temp_data_dir, "doe_dat"))
 
 
 # =============================================================================
@@ -295,8 +295,9 @@
 #
 # Required output columns: school_name, street, city, county, state, zip,
 #                           school_type, grades
-# The cleaned output must be saved as other_dat.csv (the filename read by
-# setup_other_sourcedata() inside tidyschoolvax::standardize_schools()).
+# The cleaned table must be saved as temp_data_dir/other_dat.csv: this script makes
+# it, so it belongs in processed/ with the other parsed tables. standardize_schools()
+# reads it from there.
 
 # GENERIC — file detection and reading:
 # raw_file_path <- find_raw_state_file(state_school_dir)
@@ -332,9 +333,9 @@
 #   )
 #
 #   # GENERIC — export as other_dat.csv (required by setup_other_sourcedata()):
-#   readr::write_csv(other_dat, file.path(state_school_dir, "other_dat.csv"))
+#   readr::write_csv(other_dat, file.path(temp_data_dir, "other_dat.csv"))
 #
-#   message("Other school dataset cleaned and saved to: ", state_school_dir)
+#   message("Other school dataset cleaned and saved to: ", temp_data_dir)
 #
 # } else {
 #

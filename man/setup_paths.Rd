@@ -49,8 +49,9 @@ A named list with the following components:
       so there is no download to store (in \code{raw_data_dir})}
     \item{vaxview_dir}{CDC VaxView data directory; national, so shared by all
       states (\code{general_data_dir/vaxview})}
-    \item{state_school_dir}{Optional third school source, e.g.
-      \code{other_dat.csv} (in \code{raw_data_dir})}
+    \item{state_school_dir}{Raw files of an optional third school source (in
+      \code{raw_data_dir}); the table built from them is
+      \code{temp_data_dir/other_dat.csv}}
   }
 }
 \description{
@@ -67,9 +68,9 @@ created: a state only has the ones its download script writes to, so the
 script creates them. The returned list can be unpacked into the calling
 environment with \code{list2env(paths, envir = environment())}.
 
-Rule of thumb: \code{raw/} is what was received, \code{processed/} is what the
-pipeline made, and the pipeline reads only from \code{processed/},
-\code{raw/manual/} and \code{shared/}.
+Rule of thumb: \code{raw/} is what was received and \code{processed/} is what
+the pipeline made. The download script reads \code{raw/}; later steps read
+\code{processed/}, \code{geocoding/}, \code{raw/manual/} and \code{shared/}.
 
 Layout (T = tracked in git, I = ignored). Code, outputs and checks live
 outside \code{data_processing/}, which holds intermediate data only; each of
@@ -81,11 +82,13 @@ data_processing/
   <state>/
     raw/                 I   files as received (one subfolder per source)
       manual/            T   hand-obtained inputs
-    processed/           I   parsed tables, step files (.parquet), NCES, step reports
+    processed/           I   parsed tables, step files (.parquet), other_dat.csv,
+                             NCES, step reports
     geocoding/           T   geocoded_cache.parquet, status_cache.parquet
 source/tidyschoolvax/<state>/   T   01_download.R, 03_state_cleaning.R, runner .Rmd
 output/tidyschoolvax/<state>/<series>/   T   cleaned_data.csv, obs/locations/... .parquet
 checks/tidyschoolvax/<state>/<series>/   T   data-quality flags (.csv)
+checks/tidyschoolvax/<state>/unmatched_school_review.csv   T
 checks/tidyschoolvax/api_logs/           T   Google API call logs
 }
 }
