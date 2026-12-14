@@ -12,8 +12,14 @@
 library(tidyschoolvax)
 
 # Specify inputs----------------------------------------------------------------
+# The project folder (the one holding source/, data_processing/, output/, checks/):
+# set it explicitly if the R session did not start there.
 project_root <- path.expand(getwd()) 
 #project_root <- here()
+if (!any(dir.exists(file.path(project_root, c("source", "data_processing"))))) {
+  warning("project_root (", project_root, ") has no source/ or data_processing/ folder. ",
+          "If this is not the project folder, set project_root to it explicitly.")
+}
 setwd(project_root)
 state <- "ca"  # <-- Specify state
 state_id <- "ca"  # <-- Specify state for geocoding search string.
@@ -116,6 +122,7 @@ school_vax_joined <- tidyschoolvax::standardize_schools(
   state_id         = state_id,
   temp_data_dir    = temp_data_dir,   # the parsed tables are read from here
   review_dir       = review_dir,      # unmatched_school_review.csv goes here
+  api_log_dir      = api_log_dir,     # Google API call logs
   state_geo_dir    = state_geo_dir,
   state_dir        = state_dir,
   nces_cache_dir   = nces_dir,

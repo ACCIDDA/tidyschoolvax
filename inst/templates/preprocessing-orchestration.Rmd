@@ -42,10 +42,18 @@ library(tidyschoolvax)
 Edit the variables in this section to configure the run for a given state and vaccine type.
 
 ```{r specify-inputs}
+# The project folder (the one holding source/, data_processing/, output/, checks/).
+# here::here() is the folder the R session started in, which is the package
+# folder after installing it from there: set project_root explicitly if so.
 project_root <- normalizePath(here::here(), winslash = "/", mustWork = TRUE)
+if (!any(dir.exists(file.path(project_root, c("source", "data_processing"))))) {
+  warning("project_root (", project_root, ") has no source/ or data_processing/ folder. ",
+          "If this is not the project folder, set project_root to it explicitly.")
+}
 state <- "md"  # <-- Specify state
 state_id <- "md"  # <-- Specify state for geocoding search string.
 vaccine_type_to_keep <- "mmr"   # <-- specify what vaccine type you want
+addr_source_pref <- "kinder"    # <-- address source preference (options below)
 current_state <- toupper(state)
 state_name <- state.name[match(current_state, state.abb)]  # Full state name (e.g., "North Carolina")
 # Read Google API key from the environment (set GOOGLEGEO_API_KEY before knitting,
@@ -82,9 +90,7 @@ Address source preference controls which data source's address is used as the pr
 
 Set to `"kinder"` if the state's kindergarten vaccination data includes reliable school addresses that should take priority over other sources.
 
-```{r addr-source-pref}
-addr_source_pref <- "kinder"
-```
+`addr_source_pref` is set with the other inputs above; step 2 needs it.
 
 ## Set Up Paths
 
@@ -158,6 +164,7 @@ school_vax_joined <- tidyschoolvax::standardize_schools(
   state_id         = state_id,
   temp_data_dir    = temp_data_dir,   # the parsed tables are read from here
   review_dir       = review_dir,      # unmatched_school_review.csv goes here
+  api_log_dir      = api_log_dir,     # Google API call logs
   state_geo_dir    = state_geo_dir,
   state_dir        = state_dir,
   nces_cache_dir   = nces_dir,
