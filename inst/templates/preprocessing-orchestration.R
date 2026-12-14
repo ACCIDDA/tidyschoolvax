@@ -12,8 +12,14 @@
 library(tidyschoolvax)
 
 # Specify inputs----------------------------------------------------------------
+# The project folder (the one holding source/, data_processing/, output/, checks/):
+# set it explicitly if the R session did not start there.
 project_root <- path.expand(getwd()) 
 #project_root <- here()
+if (!any(dir.exists(file.path(project_root, c("source", "data_processing"))))) {
+  warning("project_root (", project_root, ") has no source/ or data_processing/ folder. ",
+          "If this is not the project folder, set project_root to it explicitly.")
+}
 setwd(project_root)
 state <- "ca"  # <-- Specify state
 state_id <- "ca"  # <-- Specify state for geocoding search string.
@@ -68,14 +74,14 @@ cat("Step 1a: Download state-agnostic data (GreatSchools, VaxView, NCES)...\n")
 tidyschoolvax::download_agnostic_data(
   state            = state,
   state_name       = state_name,
-  greatschools_dir = greatschools_dir,
+  greatschools_dir = temp_data_dir,   # the scraped table is written to processed/
   vaxview_dir      = vaxview_dir,
   nces_dir         = nces_dir
 )
 
 # 1b. State-specific downloads (kindergarten vax data, DOE/DOA school data) ---
 cat("Step 1b: Download state-specific data...\n")
-source(file.path(state_dir, "01_cleaning/01_download.R"))
+source(file.path(code_dir, "01_download.R"))
 
 # Outputs
 ## Merged annual kindergarten school-level vax data (kinder.csv & kinder.rds)
@@ -86,12 +92,9 @@ source(file.path(state_dir, "01_cleaning/01_download.R"))
 # Check for expected outputs
 check_expected_files(
   paths = c(
-    file.path(kinder_dir, "kinder_dat.csv"),
-    file.path(kinder_dir, "kinder_dat.rds"),
-    file.path(greatschools_dir, "greatschools_dat.csv"),
-    file.path(greatschools_dir, "greatschools_dat.rds"),
-    file.path(doe_dir, "doe_dat.csv"),
-    file.path(doe_dir, "doe_dat.rds"),
+    file.path(temp_data_dir, "kinder_dat.parquet"),
+    file.path(temp_data_dir, "greatschools_dat.parquet"),
+    file.path(temp_data_dir, "doe_dat.parquet"),
     file.path(vaxview_dir, "ChildVaxView.csv"),
     file.path(vaxview_dir, "SchoolVaxView.csv"),
     file.path(vaxview_dir, "TeenVaxView.csv"),
@@ -117,11 +120,9 @@ future::plan(future::multisession, workers = max(1L, parallel::detectCores() - 1
 cat("Step 2: Standardize school names, assign unique school and county IDs\n")
 school_vax_joined <- tidyschoolvax::standardize_schools(
   state_id         = state_id,
-  kinder_dir       = kinder_dir,
-  greatschools_dir = greatschools_dir,
-  doe_dir          = doe_dir,
-  state_school_dir = state_school_dir,
-  temp_data_dir    = temp_data_dir,
+  temp_data_dir    = temp_data_dir,   # the parsed tables are read from here
+  review_dir       = review_dir,      # unmatched_school_review.csv goes here
+  api_log_dir      = api_log_dir,     # Google API call logs
   state_geo_dir    = state_geo_dir,
   state_dir        = state_dir,
   nces_cache_dir   = nces_dir,
@@ -142,8 +143,7 @@ future::plan(future::sequential)
 # Check for expected outputs
 check_expected_files(
   paths = c(
-    file.path(temp_data_dir, "kinder_vaccination_clean_02.csv"),
-    file.path(temp_data_dir, "kinder_vaccination_clean_02.rds")
+    file.path(temp_data_dir, "kinder_vaccination_clean_02.parquet")
     
   ),
   step_name = "02_standardize_school"
@@ -152,7 +152,7 @@ check_expected_files(
 # 3. State Specific Fixes -------------------------------------------------------------
 
 cat("Step 3: State-specific data cleaning...\n")
-source(file.path(state_dir, "01_cleaning/03_state_cleaning.R"))
+source(file.path(code_dir, "03_state_cleaning.R"))
 
 # Output:
 ## State specific cleaned data (intermediate file) to be used for Step 4
@@ -160,8 +160,7 @@ source(file.path(state_dir, "01_cleaning/03_state_cleaning.R"))
 # Check for expected outputs
 check_expected_files(
   paths = c(
-    file.path(temp_data_dir, "kinder_vaccination_clean_03.rds"),
-    file.path(temp_data_dir, "kinder_vaccination_clean_03.csv")
+    file.path(temp_data_dir, "kinder_vaccination_clean_03.parquet")
     
   ),
   step_name = "03_state_cleaning"
@@ -179,7 +178,9 @@ tidyschoolvax::run_final_formatting(
   vaxview_dir          = vaxview_dir,
   general_data_dir     = general_data_dir,
   state_dir            = state_dir,
-  outputs_data_dir     = outputs_data_dir
+  outputs_data_dir     = outputs_data_dir,
+  review_dir           = review_dir,       # every data-quality flag file goes here
+  series_subfolder     = TRUE              # outputs go to final/<vaccine type>/
 )
 
 # Output:
@@ -188,8 +189,8 @@ tidyschoolvax::run_final_formatting(
 # Check for expected outputs
 check_expected_files(
   paths = c(
-    file.path(clean_data_dir, "cleaned_data.rds"),
-    file.path(clean_data_dir, "cleaned_data.csv")
+    file.path(clean_data_dir, tolower(vaccine_type_to_keep), "cleaned_data.csv"),
+    file.path(outputs_data_dir, tolower(vaccine_type_to_keep), "obs.parquet")
   ),
   step_name = "04_final_formatting"
 )

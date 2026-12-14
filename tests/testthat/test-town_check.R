@@ -132,7 +132,7 @@ test_that("step 2 matches same-named schools to the record's own town", {
     invisible(NULL)
   }
   run(TRUE)
-  out <- readRDS(file.path(dirs[3], "kinder_vaccination_clean_02.rds"))
+  out <- read_pipeline_table(file.path(dirs[3], "kinder_vaccination_clean_02"))
   got <- setNames(out$city, out$city_vacc)
   expect_equal(unname(got[c("Abington", "Mattapoisett")]), c("Abington", "Mattapoisett"))
   # Hanover has no Center Elementary: it stays unmatched rather than borrowing one.
@@ -149,8 +149,10 @@ test_that("step 2 matches same-named schools to the record's own town", {
 
   # Without the town check, all three records collapse onto one school.
   run(FALSE)
-  off <- readRDS(file.path(dirs[3], "kinder_vaccination_clean_02.rds"))
+  off <- read_pipeline_table(file.path(dirs[3], "kinder_vaccination_clean_02"))
   expect_equal(dplyr::n_distinct(off$school_id[!is.na(off$school_id)]), 1)
+  # ...and the previous run's rejection report is gone, not left as if current.
+  expect_false(file.exists(file.path(dirs[2], "town_check_rejected.csv")))
 })
 
 test_that("a village name covers the town it lies in", {
@@ -196,6 +198,18 @@ test_that("same-named towns in different counties stay separate", {
                             record_county = "berks", ref_county = "erie"))
   expect_true(.town_agrees("Washington", NA, NA, "Elk", towns,
                            record_county = "erie", ref_county = "erie"))
+
+  # The same name on both sides doesn't override the counties: a Berks
+  # record isn't satisfied by an Erie school listed in "Washington" either.
+  expect_false(.town_agrees("Washington", 41.90, -79.90, "Washington", towns,
+                            record_county = "berks", ref_county = "erie"))
+  expect_false(.town_agrees("Washington", NA, NA, "Washington", towns,
+                            record_county = "berks", ref_county = "erie"))
+  # In the same county, or with a county missing, the name still wins.
+  expect_true(.town_agrees("Washington", 41.90, -79.90, "Washington", towns,
+                           record_county = "erie", ref_county = "erie"))
+  expect_true(.town_agrees("Washington", 41.90, -79.90, "Washington", towns,
+                           record_county = "berks"))
 })
 
 test_that("boundaries get their county from the Census county code", {

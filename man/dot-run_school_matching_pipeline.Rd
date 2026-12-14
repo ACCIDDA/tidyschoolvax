@@ -22,6 +22,7 @@
   api_qps = 50,
   nces_ref = NULL,
   places_qps = 8,
+  unmatched_dir = review_dir,
   town_check = TRUE,
   town_max_dist_m = 2000,
   nces_dir = NULL
@@ -36,12 +37,15 @@ source data frames (\code{other_dat} may be \code{NULL}).}
 \item{state_id, state_geo_dir, temp_data_dir, state_dir, addr_source_pref, parallel, parallel_cache, api_qps, places_qps}{See \code{\link{standardize_schools}}.}
 
 \item{review_dir}{Directory QC reports are written to (normally
-\code{file.path(state_dir, "01_cleaning", "cleaning_temp")}).}
+\code{temp_data_dir}).}
 
 \item{google_api_key}{Google Geocoding/Places API key.}
 
 \item{nces_ref}{Optional NCES reference (\code{\link{load_nces_reference}})
 used for school status and names before falling back to Google Places.}
+
+\item{unmatched_dir}{Directory \code{unmatched_school_review.csv} is written
+to (normally the state's \code{checks/} folder).}
 
 \item{town_check, town_max_dist_m}{See \code{\link{standardize_schools}}.}
 
@@ -51,7 +55,7 @@ output.}
 }
 \value{
 The final long-form data frame (invisibly), also written to
-  \code{temp_data_dir} as \code{kinder_vaccination_clean_02.csv/.rds}.
+  \code{temp_data_dir} as \code{kinder_vaccination_clean_02.parquet}.
 }
 \description{
 Everything \code{\link{standardize_schools}} does \emph{after} loading and

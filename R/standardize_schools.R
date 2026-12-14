@@ -23,14 +23,27 @@
 #' schools, produces QC reports, and saves the final dataset.
 #'
 #' @param state_id Character.  Two-letter state abbreviation (e.g., \code{"md"}).
-#' @param kinder_dir Path to directory containing \code{kinder_dat.rds}.
-#' @param greatschools_dir Path to directory containing \code{greatschools_dat.RDS}.
-#' @param doe_dir Path to directory containing \code{doe_dat.rds}.
-#' @param state_school_dir Path to directory for the optional third data source.
-#' @param temp_data_dir Path for temporary output files.
+#' @param temp_data_dir Path of the processed-data folder (\code{processed/} in the
+#'   \code{\link{setup_paths}} layout): the parsed source tables are read from it,
+#'   and the step-2 output, the NCES reference and the QC reports are written to it.
 #' @param state_geo_dir Path for geocoding cache files.
+#' @param kinder_dir,greatschools_dir,doe_dir Directories containing the parsed
+#'   tables \code{kinder_dat}, \code{greatschools_dat} and \code{doe_dat}
+#'   (\code{.parquet}, or \code{.rds} from an earlier run). They default to
+#'   \code{temp_data_dir}, where the pipeline writes them.
+#' @param state_school_dir Optional extra directory to look in for the third data
+#'   source, \code{other_dat.csv} / \code{.xlsx}. It is read from
+#'   \code{temp_data_dir}, where the download script writes it; this directory
+#'   is only searched if it is not there (scripts written before it moved).
+#'   Default \code{NULL}.
 #' @param state_dir Path to the state-level root directory (used for QC
-#'   reports written to \code{<state_dir>/01_cleaning/cleaning_temp}).
+#'   reports are written to \code{temp_data_dir}).
+#' @param review_dir Directory \code{unmatched_school_review.csv} is written to,
+#'   the table of schools that matched no reference school. It defaults to
+#'   \code{checks/tidyschoolvax/<st>} in the project root (the
+#'   \code{review_dir} from \code{\link{setup_paths}}). The other step reports stay in
+#'   \code{temp_data_dir}. \code{NULL} writes the table to \code{temp_data_dir}
+#'   too.
 #' @param addr_source_pref Character.  Address source to prefer as the primary
 #'   address in the output.  One of \code{"greatschools"} (default),
 #'   \code{"doe"}, \code{"third"}, or \code{"kinder"}.
@@ -59,12 +72,13 @@
 #'   \code{\link{load_nces_reference}}; if the NCES download fails the run
 #'   falls back to Google for every school.  NCES data is pulled from the year
 #'   before the first year of vaccination data onward.
-#' @param nces_cache_dir Directory holding the NCES directories downloaded in
-#'   step 1 by \code{\link{download_agnostic_data}} (see
-#'   \code{\link{download_nces_directories}}).  Defaults to the \code{nces}
-#'   folder next to \code{kinder_dir}, which is \code{setup_paths()$nces_dir}.
-#'   If the files are missing or don't reach back far enough, they are
-#'   downloaded here.
+#' @param nces_cache_dir Directory holding the NCES files: the school
+#'   directories and kindergarten counts downloaded in step 1 by
+#'   \code{\link{download_agnostic_data}} (see
+#'   \code{\link{download_nces_directories}}) and the NCES reference. Defaults
+#'   to \code{temp_data_dir} (\code{setup_paths()$nces_dir}); it is public
+#'   data, so it is not tracked. If the files are missing or don't reach back
+#'   far enough, they are downloaded here.
 #' @param parallel Logical. If \code{TRUE}, the per-row R post-processing loop
 #'   inside every \code{\link{match_schools_names}} call is dispatched to worker
 #'   processes via \code{\link[furrr:future_map]{furrr::future_map()}}. The
@@ -88,7 +102,7 @@
 #'   before the county-level ones, and reject any match whose school lies more
 #'   than \code{town_max_dist_m} outside the record's town (Census county
 #'   subdivisions and places, downloaded once per state into
-#'   \code{state_geo_dir}). Rejected records stay unmatched and are listed in
+#'   \code{temp_data_dir}). Rejected records stay unmatched and are listed in
 #'   \code{town_check_rejected.csv}. A town that isn't a Census town (for
 #'   example a city neighbourhood) is not checked. No effect when records
 #'   have no town.
@@ -97,14 +111,13 @@
 #' @param api_log_dir Directory for the Google API call logs written at the
 #'   end of the run (see \code{\link{write_api_log}}), even if the run errors.
 #'   Defaults to an \code{api_logs} folder shared by all states
-#'   (\code{00_preprocessing/api_logs} in the \code{\link{setup_paths}}
+#'   (\code{checks/tidyschoolvax/api_logs} in the \code{\link{setup_paths}}
 #'   layout), so month-to-date totals cover every state.  \code{NULL} skips
 #'   writing the log.
 #'
 #' @return The final cleaned \code{data.frame} (invisibly).  The same object is
 #'   also written to \code{temp_data_dir} as
-#'   \code{kinder_vaccination_clean_02.csv} and
-#'   \code{kinder_vaccination_clean_02.rds}.  Besides the matched school's
+#'   \code{kinder_vaccination_clean_02.parquet}.  Besides the matched school's
 #'   reference columns (\code{city}, \code{addr_clean}, \code{lat},
 #'   \code{lon}, ...), each row keeps two identity columns:
 #'   \describe{
@@ -139,13 +152,13 @@
 #' @importFrom utils write.csv
 #' @export
 standardize_schools <- function(state_id,
-                                kinder_dir,
-                                greatschools_dir,
-                                doe_dir,
-                                state_school_dir,
                                 temp_data_dir,
                                 state_geo_dir,
                                 state_dir,
+                                kinder_dir = temp_data_dir,
+                                greatschools_dir = temp_data_dir,
+                                doe_dir = temp_data_dir,
+                                state_school_dir = NULL,
                                 addr_source_pref = "greatschools",
                                 parallel = FALSE,
                                 parallel_cache = TRUE,
@@ -154,11 +167,12 @@ standardize_schools <- function(state_id,
                                 elementary_only_reference = TRUE,
                                 include_prek_only_reference = FALSE,
                                 use_nces = TRUE,
-                                nces_cache_dir = file.path(dirname(kinder_dir), "nces"),
-                                api_log_dir = file.path(dirname(dirname(state_dir)), "api_logs"),
+                                nces_cache_dir = temp_data_dir,
+                                api_log_dir = file.path(dirname(dirname(state_dir)), "checks", "tidyschoolvax", "api_logs"),
                                 places_qps = 8,
                                 town_check = TRUE,
-                                town_max_dist_m = 2000) {
+                                town_max_dist_m = 2000,
+                                review_dir = file.path(dirname(dirname(state_dir)), "checks", "tidyschoolvax", basename(state_dir))) {
 
   # Count every Google API request this run sends; write the log on exit.
   start_api_log(state = state_id, state_dir = state_dir)
@@ -167,32 +181,32 @@ standardize_schools <- function(state_id,
     on.exit(write_api_log(api_log_dir, status = run_status), add = TRUE)
   }
 
-  # Reviewer-facing QC directory — computed early since Google identity
-  # resolution (Parts 1.5/3.5 below) writes school_renames_detected.csv here
-  # as soon as renames are found, rather than only at the very end.
-  review_dir <- file.path(state_dir, "01_cleaning", "cleaning_temp")
+  # The run's step reports (school_renames_detected.csv and so on) stay in
+  # processed/. The unmatched-school table is for a person to fill in, so it goes
+  # to review_dir, with the checks.
+  unmatched_dir <- if (is.null(review_dir)) temp_data_dir else review_dir
   google_api_key <- Sys.getenv("GOOGLEGEO_API_KEY")
 
   # ---- PART 1: Load and clean all data sources --------------------------------
-  kinder_result   <- clean_kinder_data(readRDS(file.path(kinder_dir, "kinder_dat.rds")))
+  kinder_result   <- clean_kinder_data(read_pipeline_table(file.path(kinder_dir, "kinder_dat")))
   kinder_dat      <- kinder_result$data
   kinder_has_addr <- kinder_result$kinder_has_addr
 
   greatschools_dat <- clean_greatschools_data(
-    gs_dat = readRDS(file.path(greatschools_dir, "greatschools_dat.RDS")),
+    gs_dat = read_pipeline_table(file.path(greatschools_dir, "greatschools_dat")),
     state_abbr = state_id,
     po_box_action = match.arg(po_box_action),
     elementary_only = elementary_only_reference,
     exclude_prek_only = !include_prek_only_reference
   )
 
-  doe_dat <- clean_doe_data(readRDS(file.path(doe_dir, "doe_dat.rds")),
+  doe_dat <- clean_doe_data(read_pipeline_table(file.path(doe_dir, "doe_dat")),
                             elementary_only = elementary_only_reference,
                             exclude_prek_only = !include_prek_only_reference)
 
   other_dat <- setup_other_sourcedata(
     other_dat_filenames = c("other_dat.csv", "other_dat.xlsx"),
-    state_school_dir    = state_school_dir
+    state_school_dir    = unique(c(temp_data_dir, state_school_dir))
   )
 
   nces_ref <- if (isTRUE(use_nces)) {
@@ -206,7 +220,8 @@ standardize_schools <- function(state_id,
     greatschools_dat = greatschools_dat, doe_dat = doe_dat, kinder_dat = kinder_dat,
     kinder_has_addr  = kinder_has_addr, other_dat = other_dat,
     state_id         = state_id, state_geo_dir = state_geo_dir,
-    temp_data_dir    = temp_data_dir, state_dir = state_dir, review_dir = review_dir,
+    temp_data_dir    = temp_data_dir, state_dir = state_dir, review_dir = temp_data_dir,
+    unmatched_dir    = unmatched_dir,
     google_api_key   = google_api_key, addr_source_pref = addr_source_pref,
     parallel         = parallel, parallel_cache = parallel_cache, api_qps = api_qps,
     nces_ref         = nces_ref, places_qps = places_qps,
@@ -235,7 +250,9 @@ nces_dir         = if (isTRUE(use_nces)) nces_cache_dir else NULL
 #' @param state_id,state_geo_dir,temp_data_dir,state_dir,addr_source_pref,parallel,parallel_cache,api_qps,places_qps
 #'   See \code{\link{standardize_schools}}.
 #' @param review_dir Directory QC reports are written to (normally
-#'   \code{file.path(state_dir, "01_cleaning", "cleaning_temp")}).
+#'   \code{temp_data_dir}).
+#' @param unmatched_dir Directory \code{unmatched_school_review.csv} is written
+#'   to (normally the state's \code{checks/} folder).
 #' @param google_api_key Google Geocoding/Places API key.
 #' @param nces_ref Optional NCES reference (\code{\link{load_nces_reference}})
 #'   used for school status and names before falling back to Google Places.
@@ -245,7 +262,7 @@ nces_dir         = if (isTRUE(use_nces)) nces_cache_dir else NULL
 #'   output.
 #'
 #' @return The final long-form data frame (invisibly), also written to
-#'   \code{temp_data_dir} as \code{kinder_vaccination_clean_02.csv/.rds}.
+#'   \code{temp_data_dir} as \code{kinder_vaccination_clean_02.parquet}.
 #' @keywords internal
 .run_school_matching_pipeline <- function(greatschools_dat, doe_dat, kinder_dat,
                                           kinder_has_addr, other_dat,
@@ -254,10 +271,9 @@ nces_dir         = if (isTRUE(use_nces)) nces_cache_dir else NULL
                                           addr_source_pref = "greatschools",
                                           parallel = FALSE, parallel_cache = TRUE,
                                           api_qps = 50, nces_ref = NULL, places_qps = 8,
-
-town_check = TRUE, town_max_dist_m = 2000,
-nces_dir = NULL) {
-
+                                          unmatched_dir = review_dir,
+                                          town_check = TRUE, town_max_dist_m = 2000,
+                                          nces_dir = NULL) {
 
   # ==============================================================================
   # PART 2: Build a location-key table per source
@@ -365,7 +381,7 @@ nces_dir = NULL) {
     kinder_dat$town_vacc <- .normalize_town(kinder_dat[[town_src]])
   }
   towns <- if ("town_vacc" %in% names(kinder_dat)) {
-    .load_town_boundaries(state_id, state_geo_dir)
+    .load_town_boundaries(state_id, temp_data_dir)
   } else NULL
   town_rejected <- list()
 
@@ -660,6 +676,10 @@ nces_dir = NULL) {
                     nrow(town_rejected)))
     if (!is.null(review_dir)) write_report(town_rejected, report_name = "town_check_rejected",
                                            out_dir = review_dir)
+  } else if (!is.null(review_dir)) {
+    # A rerun with nothing rejected (or town_check = FALSE) must not leave
+    # the previous run's report behind as if it described this output.
+    unlink(file.path(review_dir, "town_check_rejected.csv"))
   }
 
   # ---- Combine every matching stage into one vacc_school_id -> school_id map -
@@ -768,7 +788,7 @@ nces_dir = NULL) {
       nces_ref = nces_ref
     )
     if (nrow(unmatched_review) > 0L) {
-      write_report(unmatched_review, report_name = "unmatched_school_review", out_dir = review_dir)
+      write_report(unmatched_review, report_name = "unmatched_school_review", out_dir = unmatched_dir)
     }
   }, error = function(e) {
     warning("Could not build the unmatched-school review table: ", conditionMessage(e),
@@ -795,14 +815,12 @@ nces_dir = NULL) {
   }
 
   # ---- Save outputs ----------------------------------------------------------
-  final_csv <- file.path(temp_data_dir, "kinder_vaccination_clean_02.csv")
-  final_rds <- file.path(temp_data_dir, "kinder_vaccination_clean_02.rds")
-  utils::write.csv(school_vax_joined, final_csv, row.names = FALSE)
-  saveRDS(school_vax_joined, final_rds)
-  
+  final_path <- write_pipeline_table(
+    school_vax_joined, file.path(temp_data_dir, "kinder_vaccination_clean_02"), "parquet"
+  )
+
   message("Master processing complete for state: ", state_id)
-  message("Final CSV: ", final_csv)
-  message("Final RDS: ", final_rds)
+  message("Step-2 output (Parquet): ", final_path)
   
   invisible(school_vax_joined)
 }

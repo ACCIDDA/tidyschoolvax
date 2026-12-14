@@ -19,7 +19,7 @@ run_full_geocoding(
 accuracy.}
 
 \item{geo_dir}{Character scalar.  Path to the directory used for cache files
-(\code{geocoded_cache.rds} and \code{geocoding_progress.rds}).}
+(\code{geocoded_cache.parquet} and \code{geocoding_progress.parquet}).}
 
 \item{google_api_key}{Character scalar.  Google Geocoding API key (typically
 read from \code{Sys.getenv("GOOGLEGEO_API_KEY")}).}
@@ -39,7 +39,7 @@ consecutive API chunks to stay within this limit.}
 A data frame with the same rows as \code{unique_schools} and
   additional columns \code{lat}, \code{lon}, \code{place_id},
   \code{formatted_address}, and \code{geo_source}.  The result is also
-  written to \code{file.path(geo_dir, "geocoded_cache.rds")}.
+  written to \code{file.path(geo_dir, "geocoded_cache.parquet")}.
 }
 \description{
 Orchestrates a three-step geocoding workflow for a table of unique schools:
@@ -50,7 +50,7 @@ Orchestrates a three-step geocoding workflow for a table of unique schools:
         coordinates or a Place ID.
   \item Geocodes schools that lack a street address entirely.
 }
-Results are saved to an \code{.rds} cache after each API chunk so that the
+Results are saved to a Parquet cache after each API chunk so that the
 function can be resumed after an interruption.  Chunks whose schools are
 all fully cached (no API calls needed) are optionally processed in parallel
 via \pkg{furrr}.

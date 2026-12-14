@@ -8,9 +8,15 @@
 #     3. Optional third school data source (e.g. a state EDDIE-style report)
 #
 #   Outputs (consumed by subsequent pipeline steps):
-#     kinder_dir/kinder_dat.csv  &  .rds  — kindergarten vaccination records
-#     doe_dir/doe_dat.csv        &  .rds  — DOE/state school reference data
-#     state_school_dir/third_dat.csv & .rds  — optional third school source
+#     temp_data_dir/kinder_dat.parquet  — kindergarten vaccination records
+#     temp_data_dir/doe_dat.parquet     — DOE/state school reference data
+#   One file per table (write_pipeline_table() writes Parquet by default).
+#   raw_data_dir (raw/) holds files exactly as received, one subfolder per source
+#   (create the ones you use: kinder_dir, doe_dir, ...); temp_data_dir
+#   (processed/) holds everything this script produces. Files you export by hand
+#   and cannot re-download go in manual_dir. An optional third school source
+#   starts as a raw file in state_school_dir; its table (other_dat.csv / .xlsx)
+#   is written to temp_data_dir.
 #
 #   NOTE: GreatSchools.org and CDC VaxView downloads are handled by the
 #   package function: tidyschoolvax::download_agnostic_data()
@@ -22,7 +28,7 @@
 #     are expected to exist in the calling environment (set via setup_paths()).
 #
 #   HOW TO ADAPT FOR A NEW STATE:
-#     1. Copy this file to 00_preprocessing/states/<XX>/01_cleaning/01_download.R
+#     1. Copy this file to source/tidyschoolvax/<XX>/01_download.R
 #     2. Search for every "# CUSTOMIZE:" comment and follow the instruction.
 #     3. Delete or keep the option blocks that apply to your state.
 #     4. Move any manual school-name or address corrections to
@@ -61,7 +67,7 @@
 #   xlsx_links,
 #   paste0(base_url, xlsx_links)
 # )
-# download_xlsx_files(xlsx_links, file.path(kinder_dir, "raw_downloaded"))
+# download_xlsx_files(xlsx_links, kinder_dir)
 
 
 # --- Option B: Pre-placed file shared directly by the state health dept ------
@@ -77,9 +83,9 @@
 # Use when data are distributed as a single zip containing multiple files.
 
 # zip_url  <- "https://<download-url>/data.zip"            # CUSTOMIZE: URL
-# zip_path <- file.path(kinder_dir, "raw_downloaded", "data.zip")
+# zip_path <- file.path(kinder_dir, "data.zip")
 # download.file(zip_url, destfile = zip_path, mode = "wb")
-# unzip(zip_path, exdir = file.path(kinder_dir, "raw_downloaded"))
+# unzip(zip_path, exdir = kinder_dir)
 
 
 # -----------------------------------------------------------------------------
@@ -88,7 +94,7 @@
 
 # GENERIC — multi-year Excel files (one .xlsx per school year, e.g. Option A/C):
 # files <- fs::dir_ls(
-#   file.path(kinder_dir, "raw_downloaded"),
+#   kinder_dir,
 #   regexp = "\\.xlsx$",
 #   type   = "file"
 # )
@@ -98,7 +104,7 @@
 # )]
 # if (length(files) == 0)
 #   stop("No valid school-year Excel files found in ",
-#        file.path(kinder_dir, "raw_downloaded"))
+#        kinder_dir)
 #
 # kinder_list <- purrr::map(files, read_file)                    # GENERIC
 # names(kinder_list) <- purrr::map_chr(
@@ -156,7 +162,7 @@
 #   year_source, school_name, school_type, county, vaccine_type,
 #   total_enrollment, count_up_to_date, count_med_exempt, count_rel_exempt,
 #   count_not_up_to_date
-# See 00_preprocessing/states/nc/01_cleaning/01_download.R for an example.
+# See source/tidyschoolvax/nc/01_download.R for an example.
 
 
 # -----------------------------------------------------------------------------
@@ -200,16 +206,13 @@
 # -----------------------------------------------------------------------------
 
 # GENERIC:
-# write.csv(kinder_dat,
-#           file      = file.path(kinder_dir, "kinder_dat.csv"),
-#           row.names = FALSE)
-# saveRDS(kinder_dat, file.path(kinder_dir, "kinder_dat.rds"))
+# tidyschoolvax::write_pipeline_table(kinder_dat, file.path(temp_data_dir, "kinder_dat"))
 
 
 # =============================================================================
 # PART 2. DEPARTMENT OF EDUCATION / STATE SCHOOL REFERENCE DATA
 # =============================================================================
-# Place raw DOE/DOA files in doe_dir before running. Expected file names:
+# Place raw DOE/DOA files in manual_dir (hand-obtained) or doe_dir before running. Expected file names:
 #   <state>_public.csv   — public schools
 #   <state>_charter.csv  — charter schools (if provided separately from public)
 #   us_private.csv       — national private-school file (filtered to state)
@@ -278,8 +281,7 @@
 #                               out_col = "grades")
 
 # GENERIC:
-# readr::write_csv(doe_dat, file.path(doe_dir, "doe_dat.csv"))
-# saveRDS(doe_dat, file.path(doe_dir, "doe_dat.rds"))
+# tidyschoolvax::write_pipeline_table(doe_dat, file.path(temp_data_dir, "doe_dat"))
 
 
 # =============================================================================
@@ -293,8 +295,9 @@
 #
 # Required output columns: school_name, street, city, county, state, zip,
 #                           school_type, grades
-# The cleaned output must be saved as other_dat.csv (the filename read by
-# setup_other_sourcedata() inside tidyschoolvax::standardize_schools()).
+# The cleaned table must be saved as temp_data_dir/other_dat.csv: this script makes
+# it, so it belongs in processed/ with the other parsed tables. standardize_schools()
+# reads it from there.
 
 # GENERIC — file detection and reading:
 # raw_file_path <- find_raw_state_file(state_school_dir)
@@ -330,9 +333,9 @@
 #   )
 #
 #   # GENERIC — export as other_dat.csv (required by setup_other_sourcedata()):
-#   readr::write_csv(other_dat, file.path(state_school_dir, "other_dat.csv"))
+#   readr::write_csv(other_dat, file.path(temp_data_dir, "other_dat.csv"))
 #
-#   message("Other school dataset cleaned and saved to: ", state_school_dir)
+#   message("Other school dataset cleaned and saved to: ", temp_data_dir)
 #
 # } else {
 #

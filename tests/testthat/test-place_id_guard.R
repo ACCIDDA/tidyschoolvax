@@ -39,8 +39,8 @@ test_that("ambiguity is the largest distance between recorded points, not a boun
 })
 
 test_that("a cached place_id isn't copied onto a school somewhere else", {
-  path <- file.path(withr::local_tempdir(), "geocoded_cache.rds")
-  saveRDS(cold_spring_cache(), path)
+  path <- file.path(withr::local_tempdir(), "geocoded_cache.parquet")
+  .write_cache_table(cold_spring_cache(), path)
 
   schools <- tibble::tibble(
     school_name = c("cold spring school", "oak school", "Cold Spring Elementary School"),
@@ -60,8 +60,8 @@ test_that("a cached place_id isn't copied onto a school somewhere else", {
 })
 
 test_that("a school without coordinates keeps the cached location but not an ambiguous place_id", {
-  path <- file.path(withr::local_tempdir(), "geocoded_cache.rds")
-  saveRDS(cold_spring_cache(), path)
+  path <- file.path(withr::local_tempdir(), "geocoded_cache.parquet")
+  .write_cache_table(cold_spring_cache(), path)
   # Plymouth's own cache row: right coordinates, Belchertown's place_id (pB).
   no_coords <- tibble::tibble(school_name = "cold spring school", county_std = "plymouth")
   out <- load_and_merge_cache(no_coords, path)
@@ -70,8 +70,8 @@ test_that("a school without coordinates keeps the cached location but not an amb
 })
 
 test_that("a consistent cached place far from the school's own coordinates isn't copied", {
-  path <- file.path(withr::local_tempdir(), "geocoded_cache.rds")
-  saveRDS(cold_spring_cache(), path)
+  path <- file.path(withr::local_tempdir(), "geocoded_cache.parquet")
+  .write_cache_table(cold_spring_cache(), path)
   far <- tibble::tibble(school_name = "oak school", county_std = "plymouth",
                         lat = 42.50, lon = -71.50)
   out <- load_and_merge_cache(far, path)
@@ -86,8 +86,8 @@ test_that("a consistent cached place far from the school's own coordinates isn't
 test_that("a far cached row's address isn't copied either, but a school without coordinates gets it", {
   cache <- cold_spring_cache()
   cache$formatted_address <- c("1 Plymouth Rd", "1 Belchertown Rd", "2 Plymouth Rd", "3 Oak St")
-  path <- file.path(withr::local_tempdir(), "geocoded_cache.rds")
-  saveRDS(cache, path)
+  path <- file.path(withr::local_tempdir(), "geocoded_cache.parquet")
+  .write_cache_table(cache, path)
 
   far <- tibble::tibble(school_name = "oak school", county_std = "plymouth",
                         lat = 42.50, lon = -71.50)
@@ -105,7 +105,7 @@ test_that("a far cached row's address isn't copied either, but a school without 
 
 test_that("NCES links follow each school's own location, not every cached one", {
   geo_dir <- withr::local_tempdir()
-  saveRDS(cold_spring_cache(), file.path(geo_dir, "geocoded_cache.rds"))
+  .write_cache_table(cold_spring_cache(), file.path(geo_dir, "geocoded_cache.parquet"))
   nces_ref <- tibble::tibble(
     nces_id = c("BEL", "PLY"), nces_source = "nces_ccd",
     nces_name = c("Cold Spring School", "Cold Spring Elementary School"),
@@ -137,14 +137,33 @@ test_that("NCES links follow each school's own location, not every cached one", 
   expect_equal(link(only_id)$nces_id, "PLY")
 })
 
+test_that("a school's anchor location is its first row that has coordinates", {
+  geo_dir <- withr::local_tempdir()
+  .write_cache_table(cold_spring_cache(), file.path(geo_dir, "geocoded_cache.parquet"))
+  nces_ref <- tibble::tibble(
+    nces_id = c("BEL", "PLY"), nces_source = "nces_ccd",
+    nces_name = c("Cold Spring School", "Cold Spring Elementary School"),
+    nces_names = c("Cold Spring School", "Cold Spring Elementary School"),
+    lat = c(belchertown[["lat"]], plymouth[["lat"]]),
+    lon = c(belchertown[["lon"]], plymouth[["lon"]]),
+    last_seen = 2024L, business_status = "OPERATIONAL"
+  )
+  # The first row for pB has no location, the second does (Belchertown): the
+  # cached pB at Plymouth is still recognised as far away and dropped.
+  rows <- tibble::tibble(place_id = "pB", lat = c(NA, belchertown[["lat"]]),
+                         lon = c(NA, belchertown[["lon"]]), school_name = "Cold Spring School")
+  out <- suppressMessages(.nces_status_for_place_ids("pB", rows, geo_dir, nces_ref))
+  expect_equal(out$nces_id, "BEL")
+})
+
 test_that("cached names for a school's own place still count toward its NCES link", {
   geo_dir <- withr::local_tempdir()
   # Two sources name the place the way NCES does; the vaccination record doesn't.
-  saveRDS(tibble::tibble(
+  .write_cache_table(tibble::tibble(
     school_name = c("Cold Spring Elementary School", "Cold Spring Elementary School Plymouth"),
     county_std = "plymouth", place_id = "pQ",
     lat = plymouth[["lat"]] + c(0, 0.0005), lon = plymouth[["lon"]]
-  ), file.path(geo_dir, "geocoded_cache.rds"))
+  ), file.path(geo_dir, "geocoded_cache.parquet"))
   nces_ref <- tibble::tibble(
     nces_id = "PLY", nces_source = "nces_ccd",
     nces_name = "Cold Spring Elementary School", nces_names = "Cold Spring Elementary School",

@@ -117,8 +117,8 @@ test_that("run_full_geocoding() in a dry run skips cached schools and writes no 
     addr_clean = c("1 main st", "2 oak ave"), city = "town", zip = "12345",
     state = "xx", formatted_address = "x", geo_source = "google"
   )
-  cache_path <- file.path(geo_dir, "geocoded_cache.rds")
-  saveRDS(cache, cache_path)
+  cache_path <- file.path(geo_dir, "geocoded_cache.parquet")
+  .write_cache_table(cache, cache_path)
   before <- tools::md5sum(cache_path)
 
   schools <- rbind(
@@ -135,7 +135,7 @@ test_that("run_full_geocoding() in a dry run skips cached schools and writes no 
 
   expect_equal(logged("geocoding"), 3)                       # C, D, E only
   expect_identical(unname(tools::md5sum(cache_path)), unname(before))  # cache untouched
-  expect_false(file.exists(file.path(geo_dir, "geocoding_progress.rds")))
+  expect_false(file.exists(file.path(geo_dir, "geocoding_progress.parquet")))
   expect_equal(nrow(res), 5L)
   expect_equal(res$place_id[res$school_name == "School A"], "ChIJ_a")    # served from cache
 })
@@ -148,8 +148,8 @@ test_that("a dry-run status lookup counts only place_ids not already cached", {
   start_api_log(state = "xx")
   geo_dir <- tempfile("geo_"); dir.create(geo_dir)
   withr::defer(unlink(geo_dir, recursive = TRUE))
-  status_path <- file.path(geo_dir, "status_cache.rds")
-  saveRDS(tibble::tibble(place_id = "p1", business_status = "OPERATIONAL",
+  status_path <- file.path(geo_dir, "status_cache.parquet")
+  .write_cache_table(tibble::tibble(place_id = "p1", business_status = "OPERATIONAL",
                          google_place_name = "School 1", status_reason = "success",
                          business_source = "google"), status_path)
   before <- tools::md5sum(status_path)
@@ -220,13 +220,12 @@ test_that("estimate_api_cost() rejects settings it controls and bad rates", {
 })
 
 test_that("estimate_api_cost() runs the pipeline in a sandbox, in dry-run mode, and cleans up", {
-  geo <- tempfile("real_geo_"); dir.create(file.path(geo, "nces"), recursive = TRUE)
-  withr::defer(unlink(geo, recursive = TRUE))
-  saveRDS(1, file.path(geo, "geocoded_cache.rds"))
-  raw <- tempfile("real_raw_"); dir.create(file.path(raw, "nces"), recursive = TRUE)
-  withr::defer(unlink(raw, recursive = TRUE))
-  saveRDS(2, file.path(raw, "nces", "nces_ccd_directory_xx.rds"))
-  real_before <- tools::md5sum(list.files(geo, full.names = TRUE, recursive = TRUE))
+  geo <- tempfile("real_geo_"); dir.create(geo, recursive = TRUE)
+  proc <- tempfile("real_processed_"); dir.create(proc)
+  withr::defer(unlink(c(geo, proc), recursive = TRUE))
+  .write_cache_table(data.frame(a = 1), file.path(geo, "geocoded_cache.parquet")); saveRDS(2, file.path(proc, "nces_ccd_directory_xx.rds"))
+  real_before <- tools::md5sum(c(list.files(geo, full.names = TRUE, recursive = TRUE),
+                                 list.files(proc, full.names = TRUE, recursive = TRUE)))
   key_before <- Sys.getenv("GOOGLEGEO_API_KEY", unset = NA_character_)
   Sys.setenv(GOOGLEGEO_API_KEY = "my-real-key"); withr::defer(
     if (is.na(key_before)) Sys.unsetenv("GOOGLEGEO_API_KEY") else Sys.setenv(GOOGLEGEO_API_KEY = key_before))
@@ -236,10 +235,11 @@ test_that("estimate_api_cost() runs the pipeline in a sandbox, in dry-run mode, 
     standardize_schools = function(...) {
       a <- list(...)
       seen <<- list(args = a, dry = .api_dry_run(), key = Sys.getenv("GOOGLEGEO_API_KEY"),
-                    cache_copied = file.exists(file.path(a$state_geo_dir, "geocoded_cache.rds")),
-                    nces_copied = file.exists(file.path(a$nces_cache_dir, "nces_ccd_directory_xx.rds")))
+                    cache_copied = file.exists(file.path(a$state_geo_dir, "geocoded_cache.parquet")),
+                    nces_copied = file.exists(file.path(a$nces_cache_dir, "nces_ccd_directory_xx.rds")),
+                    nces_in_temp = identical(a$nces_cache_dir, a$temp_data_dir))
       # a real run would write caches here; they must land in the sandbox copy
-      saveRDS(99, file.path(a$state_geo_dir, "geocoded_cache.rds"))
+      .write_cache_table(data.frame(a = 99), file.path(a$state_geo_dir, "geocoded_cache.parquet"))
       start_api_log(state = a$state_id)
       .log_api_calls("geocoding", "geocode_chunk_step2", 1000, 1000)
       .log_api_calls("place_details_pro", "run_school_status_with_cache", 400, 400)
@@ -247,10 +247,9 @@ test_that("estimate_api_cost() runs the pipeline in a sandbox, in dry-run mode, 
     }
   )
   est <- suppressMessages(estimate_api_cost(
-    state_id = "xx", kinder_dir = file.path(raw, "kindergarten_immunity"), greatschools_dir = "g",
-    doe_dir = "d", state_school_dir = "s", state_geo_dir = geo,
-    state_dir = file.path(tempdir(), "a", "b", "xx"),
-    api_log_dir = NULL
+    state_id = "xx", kinder_dir = "k", greatschools_dir = "g", doe_dir = "d",
+    state_school_dir = "s", state_geo_dir = geo, state_dir = file.path(tempdir(), "a", "b", "xx"),
+    api_log_dir = NULL, temp_data_dir = proc
   ))
 
   # what the pipeline was told
@@ -259,13 +258,17 @@ test_that("estimate_api_cost() runs the pipeline in a sandbox, in dry-run mode, 
   expect_false(seen$args$parallel); expect_false(seen$args$parallel_cache)
   expect_null(seen$args$api_log_dir)
   expect_false(startsWith(seen$args$state_geo_dir, geo))         # a copy, not the real folder
-  expect_false(startsWith(seen$args$temp_data_dir, geo))
-  expect_true(seen$cache_copied && seen$nces_copied)
+  expect_false(startsWith(seen$args$temp_data_dir, proc))
+  expect_true(seen$cache_copied && seen$nces_copied && seen$nces_in_temp)
+  # the unmatched-school table lands in the sandbox, not in the real checks/
+  expect_identical(dirname(seen$args$review_dir), dirname(seen$args$state_geo_dir))
+  expect_true(proc %in% seen$args$state_school_dir)      # real other_dat is still found
   # what the caller sees afterwards
   expect_false(.api_dry_run())
   expect_equal(Sys.getenv("GOOGLEGEO_API_KEY"), "my-real-key")
-  expect_identical(tools::md5sum(list.files(geo, full.names = TRUE, recursive = TRUE)), real_before)
-  expect_false(startsWith(seen$args$nces_cache_dir, raw))         # a copy of the NCES folder too
+  expect_identical(tools::md5sum(c(list.files(geo, full.names = TRUE, recursive = TRUE),
+                                   list.files(proc, full.names = TRUE, recursive = TRUE))), real_before)
+  expect_false(startsWith(seen$args$nces_cache_dir, proc))         # a copy of the NCES files too
   expect_false(dir.exists(dirname(seen$args$state_geo_dir)))     # sandbox removed
   # the estimate itself
   expect_equal(est$requests_dry_run, c(1000, 400))
@@ -274,21 +277,19 @@ test_that("estimate_api_cost() runs the pipeline in a sandbox, in dry-run mode, 
 })
 
 test_that("use_cache = FALSE leaves the existing caches out of the sandbox", {
-  geo <- tempfile("real_geo_"); dir.create(geo)
-  withr::defer(unlink(geo, recursive = TRUE))
-  raw <- tempfile("real_raw_"); dir.create(file.path(raw, "nces"), recursive = TRUE)
-  withr::defer(unlink(raw, recursive = TRUE))
-  saveRDS(1, file.path(geo, "geocoded_cache.rds")); saveRDS(2, file.path(raw, "nces", "n.rds"))
+  geo <- tempfile("real_geo_"); dir.create(geo, recursive = TRUE)
+  proc <- tempfile("real_processed_"); dir.create(proc)
+  withr::defer(unlink(c(geo, proc), recursive = TRUE))
+  .write_cache_table(data.frame(a = 1), file.path(geo, "geocoded_cache.parquet")); saveRDS(2, file.path(proc, "nces_reference_xx.rds"))
   seen <- NULL
   testthat::local_mocked_bindings(standardize_schools = function(...) {
     a <- list(...)
-    seen <<- list(cache = file.exists(file.path(a$state_geo_dir, "geocoded_cache.rds")),
-                  nces = file.exists(file.path(a$nces_cache_dir, "n.rds")))
+    seen <<- list(cache = file.exists(file.path(a$state_geo_dir, "geocoded_cache.parquet")),
+                  nces = file.exists(file.path(a$nces_cache_dir, "nces_reference_xx.rds")))
     start_api_log(state = "xx"); invisible(NULL)
   })
-  e <- suppressMessages(estimate_api_cost("xx", file.path(raw, "kindergarten_immunity"),
-                                          "g", "d", "s", geo, "st",
-                                          use_cache = FALSE, api_log_dir = NULL))
+  e <- suppressMessages(estimate_api_cost("xx", "k", "g", "d", "s", geo, "st",
+                                          use_cache = FALSE, api_log_dir = NULL, temp_data_dir = proc))
   expect_false(seen$cache); expect_true(seen$nces)     # NCES is public data, kept
   expect_equal(sum(e$requests_expected), 0)
 })

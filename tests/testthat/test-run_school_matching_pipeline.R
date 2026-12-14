@@ -5,7 +5,7 @@
 # it, by design in the new pipeline), so the only reliable way to avoid a
 # live API call is the same mechanism the real pipeline itself uses to
 # avoid one — a pre-populated on-disk geocoding cache
-# (geocoded_cache.rds, read by load_and_merge_cache()/run_full_geocoding()
+# (geocoded_cache.parquet, read by load_and_merge_cache()/run_full_geocoding()
 # before ever considering an API call). This test writes that cache file
 # directly, keyed by every school_name/county_std combination each stage
 # will query with (GreatSchools/DOE query their own raw name; kinder
@@ -129,7 +129,7 @@ write_geocode_cache <- function(geo_dir) {
                        "ChIJ_woodmore", "ChIJ_woodmore", "ChIJ_wrong_beta"),
     lat             = 39.29, lon = -76.61
   )
-  saveRDS(cache, file.path(geo_dir, "geocoded_cache.rds"))
+  .write_cache_table(cache, file.path(geo_dir, "geocoded_cache.parquet"))
 }
 
 test_that(".run_school_matching_pipeline() resolves exact and place_id matches; genuinely unmatched schools go to a report", {
@@ -159,7 +159,7 @@ test_that(".run_school_matching_pipeline() resolves exact and place_id matches; 
 
   expect_s3_class(result, "data.frame")
   expect_true(nrow(result) > 0)
-  expect_true(file.exists(file.path(temp_dir, "kinder_vaccination_clean_02.csv")))
+  expect_true(file.exists(file.path(temp_dir, "kinder_vaccination_clean_02.parquet")))
 
   by_name <- function(x) result[result$school_name_std_vacc == x, , drop = FALSE]
 
@@ -488,6 +488,8 @@ test_that(".run_school_matching_pipeline() keeps each record's own town as city_
   kinder <- make_kinder()
   kinder$city <- c("Shelbyville", "Springfield", "Ogdenville", "Springfield",
                    "Springfield", "Springfield", "Springfield")
+  # This checks identity columns, not town matching: no Census downloads.
+  local_mocked_bindings(.load_town_boundaries = function(...) NULL)
 
   result <- suppressWarnings(suppressMessages(
     .run_school_matching_pipeline(
@@ -521,7 +523,7 @@ test_that(".run_school_matching_pipeline() keeps each record's own town as city_
   expect_true(all(is.na(result$nces_source)))
 
   # Also written to the step 2 output file.
-  saved <- readRDS(file.path(temp_dir, "kinder_vaccination_clean_02.rds"))
+  saved <- read_pipeline_table(file.path(temp_dir, "kinder_vaccination_clean_02"))
   expect_true(all(c("city_vacc", "nces_id", "nces_source") %in% names(saved)))
 })
 
@@ -617,7 +619,7 @@ test_that(".run_school_matching_pipeline() adds nces_k_enrollment when given an 
   # No NCES reference, so no record links to an NCES school and none gets a count.
   expect_true("nces_k_enrollment" %in% names(result))
   expect_true(all(is.na(result$nces_k_enrollment)))
-  saved <- readRDS(file.path(temp_dir, "kinder_vaccination_clean_02.rds"))
+  saved <- read_pipeline_table(file.path(temp_dir, "kinder_vaccination_clean_02"))
   expect_true("nces_k_enrollment" %in% names(saved))
 
   # Without an NCES folder (use_nces = FALSE) the output is as before.
@@ -654,4 +656,26 @@ test_that(".run_school_matching_pipeline() still adds an NA nces_k_enrollment if
     expect_equal(match("nces_k_enrollment", names(result)),
                  match("total_k_students", names(result)) + 1L)
   }
+})
+
+test_that("unmatched_dir moves only the unmatched-school review table", {
+  tmp <- tempfile("pipeline_unmatched_"); dir.create(tmp)
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+  geo_dir  <- file.path(tmp, "geo");  dir.create(geo_dir)
+  temp_dir <- file.path(tmp, "temp"); dir.create(temp_dir)
+  checks   <- file.path(tmp, "checks")
+  write_geocode_cache(geo_dir)
+
+  suppressWarnings(suppressMessages(
+    .run_school_matching_pipeline(
+      greatschools_dat = make_gs(), doe_dat = make_doe(), kinder_dat = make_kinder(),
+      kinder_has_addr = FALSE, other_dat = NULL, state_id = "md", state_geo_dir = geo_dir,
+      temp_data_dir = temp_dir, state_dir = tmp, review_dir = temp_dir, unmatched_dir = checks,
+      google_api_key = "unused-in-this-test", addr_source_pref = "greatschools"
+    )
+  ))
+
+  expect_equal(list.files(checks), "unmatched_school_review.csv")
+  expect_false(file.exists(file.path(temp_dir, "unmatched_school_review.csv")))
+  expect_true(file.exists(file.path(temp_dir, "unmatched_schools_final.csv")))
 })

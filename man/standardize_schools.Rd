@@ -6,13 +6,13 @@
 \usage{
 standardize_schools(
   state_id,
-  kinder_dir,
-  greatschools_dir,
-  doe_dir,
-  state_school_dir,
   temp_data_dir,
   state_geo_dir,
   state_dir,
+  kinder_dir = temp_data_dir,
+  greatschools_dir = temp_data_dir,
+  doe_dir = temp_data_dir,
+  state_school_dir = NULL,
   addr_source_pref = "greatschools",
   parallel = FALSE,
   parallel_cache = TRUE,
@@ -21,30 +21,38 @@ standardize_schools(
   elementary_only_reference = TRUE,
   include_prek_only_reference = FALSE,
   use_nces = TRUE,
-  nces_cache_dir = file.path(dirname(kinder_dir), "nces"),
-  api_log_dir = file.path(dirname(dirname(state_dir)), "api_logs"),
+  nces_cache_dir = temp_data_dir,
+  api_log_dir = file.path(dirname(dirname(state_dir)), "checks", "tidyschoolvax",
+    "api_logs"),
   places_qps = 8,
   town_check = TRUE,
-  town_max_dist_m = 2000
+  town_max_dist_m = 2000,
+  review_dir = file.path(dirname(dirname(state_dir)), "checks", "tidyschoolvax",
+    basename(state_dir))
 )
 }
 \arguments{
 \item{state_id}{Character.  Two-letter state abbreviation (e.g., \code{"md"}).}
 
-\item{kinder_dir}{Path to directory containing \code{kinder_dat.rds}.}
-
-\item{greatschools_dir}{Path to directory containing \code{greatschools_dat.RDS}.}
-
-\item{doe_dir}{Path to directory containing \code{doe_dat.rds}.}
-
-\item{state_school_dir}{Path to directory for the optional third data source.}
-
-\item{temp_data_dir}{Path for temporary output files.}
+\item{temp_data_dir}{Path of the processed-data folder (\code{processed/} in the
+\code{\link{setup_paths}} layout): the parsed source tables are read from it,
+and the step-2 output, the NCES reference and the QC reports are written to it.}
 
 \item{state_geo_dir}{Path for geocoding cache files.}
 
 \item{state_dir}{Path to the state-level root directory (used for QC
-reports written to \code{<state_dir>/01_cleaning/cleaning_temp}).}
+reports are written to \code{temp_data_dir}).}
+
+\item{kinder_dir, greatschools_dir, doe_dir}{Directories containing the parsed
+tables \code{kinder_dat}, \code{greatschools_dat} and \code{doe_dat}
+(\code{.parquet}, or \code{.rds} from an earlier run). They default to
+\code{temp_data_dir}, where the pipeline writes them.}
+
+\item{state_school_dir}{Optional extra directory to look in for the third data
+source, \code{other_dat.csv} / \code{.xlsx}. It is read from
+\code{temp_data_dir}, where the download script writes it; this directory
+is only searched if it is not there (scripts written before it moved).
+Default \code{NULL}.}
 
 \item{addr_source_pref}{Character.  Address source to prefer as the primary
 address in the output.  One of \code{"greatschools"} (default),
@@ -97,17 +105,18 @@ remaining places to the paid Google Places API.  See
 falls back to Google for every school.  NCES data is pulled from the year
 before the first year of vaccination data onward.}
 
-\item{nces_cache_dir}{Directory holding the NCES directories downloaded in
-step 1 by \code{\link{download_agnostic_data}} (see
-\code{\link{download_nces_directories}}).  Defaults to the \code{nces}
-folder next to \code{kinder_dir}, which is \code{setup_paths()$nces_dir}.
-If the files are missing or don't reach back far enough, they are
-downloaded here.}
+\item{nces_cache_dir}{Directory holding the NCES files: the school
+directories and kindergarten counts downloaded in step 1 by
+\code{\link{download_agnostic_data}} (see
+\code{\link{download_nces_directories}}) and the NCES reference. Defaults
+to \code{temp_data_dir} (\code{setup_paths()$nces_dir}); it is public
+data, so it is not tracked. If the files are missing or don't reach back
+far enough, they are downloaded here.}
 
 \item{api_log_dir}{Directory for the Google API call logs written at the
 end of the run (see \code{\link{write_api_log}}), even if the run errors.
 Defaults to an \code{api_logs} folder shared by all states
-(\code{00_preprocessing/api_logs} in the \code{\link{setup_paths}}
+(\code{checks/tidyschoolvax/api_logs} in the \code{\link{setup_paths}}
 layout), so month-to-date totals cover every state.  \code{NULL} skips
 writing the log.}
 
@@ -120,19 +129,25 @@ same-named schools in different towns apart, try a town-level name match
 before the county-level ones, and reject any match whose school lies more
 than \code{town_max_dist_m} outside the record's town (Census county
 subdivisions and places, downloaded once per state into
-\code{state_geo_dir}). Rejected records stay unmatched and are listed in
+\code{temp_data_dir}). Rejected records stay unmatched and are listed in
 \code{town_check_rejected.csv}. A town that isn't a Census town (for
 example a city neighbourhood) is not checked. No effect when records
 have no town.}
 
 \item{town_max_dist_m}{Metres a matched school may lie outside the
 record's town (default 2000).}
+
+\item{review_dir}{Directory \code{unmatched_school_review.csv} is written to,
+the table of schools that matched no reference school. It defaults to
+\code{checks/tidyschoolvax/<st>} in the project root (the
+\code{review_dir} from \code{\link{setup_paths}}). The other step reports stay in
+\code{temp_data_dir}. \code{NULL} writes the table to \code{temp_data_dir}
+too.}
 }
 \value{
 The final cleaned \code{data.frame} (invisibly).  The same object is
   also written to \code{temp_data_dir} as
-  \code{kinder_vaccination_clean_02.csv} and
-  \code{kinder_vaccination_clean_02.rds}.  Besides the matched school's
+  \code{kinder_vaccination_clean_02.parquet}.  Besides the matched school's
   reference columns (\code{city}, \code{addr_clean}, \code{lat},
   \code{lon}, ...), each row keeps two identity columns:
   \describe{
