@@ -1223,7 +1223,7 @@ dqa_check_extreme_outliers <- function(df,
   # the point of the comparison.)
   if ("enrollment_source" %in% names(df)) {
     own <- own & !(df$enrollment_source %in% "manual" & !is.na(nces) &
-                     df$enrollment %in% nces)
+                     (df$enrollment == nces) %in% TRUE)
   }
   df$enrollment_to_nces <- ifelse(own & !is.na(nces) & nces > 0,
                                   round(df$enrollment / nces, 2), NA_real_)

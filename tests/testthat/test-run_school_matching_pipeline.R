@@ -488,6 +488,8 @@ test_that(".run_school_matching_pipeline() keeps each record's own town as city_
   kinder <- make_kinder()
   kinder$city <- c("Shelbyville", "Springfield", "Ogdenville", "Springfield",
                    "Springfield", "Springfield", "Springfield")
+  # This checks identity columns, not town matching: no Census downloads.
+  local_mocked_bindings(.load_town_boundaries = function(...) NULL)
 
   result <- suppressWarnings(suppressMessages(
     .run_school_matching_pipeline(

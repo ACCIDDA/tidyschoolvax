@@ -536,7 +536,9 @@ match_places_to_nces <- function(places, nces_ref, max_dist_m = 300, min_name_si
   own <- as_places(df)
   cached <- as_places(.read_cache_table(geo_path))
   if (!is.null(own) && !is.null(cached) && nrow(cached) > 0) {
-    anchor <- own[!duplicated(own$place_id), c("place_id", "lat", "lon")]
+    # (a complete coordinate pair: the first row for a place_id may lack one)
+    anchor <- own[!is.na(own$lat) & !is.na(own$lon), c("place_id", "lat", "lon")]
+    anchor <- anchor[!duplicated(anchor$place_id), , drop = FALSE]
     i <- match(cached$place_id, anchor$place_id)
     far <- !is.na(i) &
       .haversine_m(cached$lat, cached$lon, anchor$lat[i], anchor$lon[i]) > 1000

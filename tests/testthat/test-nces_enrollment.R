@@ -340,3 +340,11 @@ test_that("rows whose enrollment is a PSS count get no NCES ratio in step 4", {
   out <- .add_nces_comparison(d)
   expect_equal(out$enrollment_to_nces, c(NA, round(30 / 31, 2)))
 })
+
+test_that("a manual override equal to its own NCES count is the only one dropped", {
+  # Row 1's manual 40 equals row 1's NCES count (40): no ratio. Row 2's manual
+  # 40 differs from its NCES count (20), though another row's NCES count is 40.
+  d <- data.frame(school_id = 1:2, year = 2020, enrollment = c(40, 40),
+                  enrollment_source = "manual", nces_k_enrollment = c(40, 20))
+  expect_equal(.add_nces_comparison(d)$enrollment_to_nces, c(NA, 2))
+})

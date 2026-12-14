@@ -137,6 +137,25 @@ test_that("NCES links follow each school's own location, not every cached one", 
   expect_equal(link(only_id)$nces_id, "PLY")
 })
 
+test_that("a school's anchor location is its first row that has coordinates", {
+  geo_dir <- withr::local_tempdir()
+  .write_cache_table(cold_spring_cache(), file.path(geo_dir, "geocoded_cache.parquet"))
+  nces_ref <- tibble::tibble(
+    nces_id = c("BEL", "PLY"), nces_source = "nces_ccd",
+    nces_name = c("Cold Spring School", "Cold Spring Elementary School"),
+    nces_names = c("Cold Spring School", "Cold Spring Elementary School"),
+    lat = c(belchertown[["lat"]], plymouth[["lat"]]),
+    lon = c(belchertown[["lon"]], plymouth[["lon"]]),
+    last_seen = 2024L, business_status = "OPERATIONAL"
+  )
+  # The first row for pB has no location, the second does (Belchertown): the
+  # cached pB at Plymouth is still recognised as far away and dropped.
+  rows <- tibble::tibble(place_id = "pB", lat = c(NA, belchertown[["lat"]]),
+                         lon = c(NA, belchertown[["lon"]]), school_name = "Cold Spring School")
+  out <- suppressMessages(.nces_status_for_place_ids("pB", rows, geo_dir, nces_ref))
+  expect_equal(out$nces_id, "BEL")
+})
+
 test_that("cached names for a school's own place still count toward its NCES link", {
   geo_dir <- withr::local_tempdir()
   # Two sources name the place the way NCES does; the vaccination record doesn't.

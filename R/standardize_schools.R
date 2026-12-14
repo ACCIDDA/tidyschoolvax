@@ -676,6 +676,10 @@ nces_dir         = if (isTRUE(use_nces)) nces_cache_dir else NULL
                     nrow(town_rejected)))
     if (!is.null(review_dir)) write_report(town_rejected, report_name = "town_check_rejected",
                                            out_dir = review_dir)
+  } else if (!is.null(review_dir)) {
+    # A rerun with nothing rejected (or town_check = FALSE) must not leave
+    # the previous run's report behind as if it described this output.
+    unlink(file.path(review_dir, "town_check_rejected.csv"))
   }
 
   # ---- Combine every matching stage into one vacc_school_id -> school_id map -

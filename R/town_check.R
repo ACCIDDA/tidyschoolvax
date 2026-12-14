@@ -171,8 +171,14 @@
   # The same town name on both sides is agreement, whatever the coordinates:
   # a school's coordinates can be wrong (MA: Plymouth's South Elementary
   # placed at a same-named school elsewhere), its listed town rarely is.
+  # But a name can belong to several towns (Washington, PA has many), so
+  # when both sides resolve to Census towns the counties must point at a
+  # common one; with no candidates on either side the name alone decides.
   same <- .normalize_town(record_town) == .normalize_town(ref_town)
-  out[same %in% TRUE] <- TRUE
+  overlap <- vapply(seq_len(n), function(k) {
+    length(ci[[k]]) == 0 || length(cj[[k]]) == 0 || any(ci[[k]] %in% cj[[k]])
+  }, logical(1))
+  out[(same %in% TRUE) & overlap] <- TRUE
   out
 }
 
