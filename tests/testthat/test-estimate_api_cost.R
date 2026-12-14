@@ -223,7 +223,7 @@ test_that("estimate_api_cost() runs the pipeline in a sandbox, in dry-run mode, 
   geo <- tempfile("real_geo_"); dir.create(geo, recursive = TRUE)
   proc <- tempfile("real_processed_"); dir.create(proc)
   withr::defer(unlink(c(geo, proc), recursive = TRUE))
-  .write_cache_table(data.frame(a = 1), file.path(geo, "geocoded_cache.parquet")); saveRDS(2, file.path(proc, "nces_reference_xx.rds"))
+  .write_cache_table(data.frame(a = 1), file.path(geo, "geocoded_cache.parquet")); saveRDS(2, file.path(proc, "nces_ccd_directory_xx.rds"))
   real_before <- tools::md5sum(c(list.files(geo, full.names = TRUE, recursive = TRUE),
                                  list.files(proc, full.names = TRUE, recursive = TRUE)))
   key_before <- Sys.getenv("GOOGLEGEO_API_KEY", unset = NA_character_)
@@ -236,7 +236,7 @@ test_that("estimate_api_cost() runs the pipeline in a sandbox, in dry-run mode, 
       a <- list(...)
       seen <<- list(args = a, dry = .api_dry_run(), key = Sys.getenv("GOOGLEGEO_API_KEY"),
                     cache_copied = file.exists(file.path(a$state_geo_dir, "geocoded_cache.parquet")),
-                    nces_copied = file.exists(file.path(a$nces_cache_dir, "nces_reference_xx.rds")),
+                    nces_copied = file.exists(file.path(a$nces_cache_dir, "nces_ccd_directory_xx.rds")),
                     nces_in_temp = identical(a$nces_cache_dir, a$temp_data_dir))
       # a real run would write caches here; they must land in the sandbox copy
       .write_cache_table(data.frame(a = 99), file.path(a$state_geo_dir, "geocoded_cache.parquet"))
@@ -268,6 +268,7 @@ test_that("estimate_api_cost() runs the pipeline in a sandbox, in dry-run mode, 
   expect_equal(Sys.getenv("GOOGLEGEO_API_KEY"), "my-real-key")
   expect_identical(tools::md5sum(c(list.files(geo, full.names = TRUE, recursive = TRUE),
                                    list.files(proc, full.names = TRUE, recursive = TRUE))), real_before)
+  expect_false(startsWith(seen$args$nces_cache_dir, proc))         # a copy of the NCES files too
   expect_false(dir.exists(dirname(seen$args$state_geo_dir)))     # sandbox removed
   # the estimate itself
   expect_equal(est$requests_dry_run, c(1000, 400))
@@ -291,4 +292,40 @@ test_that("use_cache = FALSE leaves the existing caches out of the sandbox", {
                                           use_cache = FALSE, api_log_dir = NULL, temp_data_dir = proc))
   expect_false(seen$cache); expect_true(seen$nces)     # NCES is public data, kept
   expect_equal(sum(e$requests_expected), 0)
+})
+
+test_that("geocoding sends only the query, so leftover Google columns don't collide", {
+  start_api_log(state = "xx")
+  seen <- NULL
+  testthat::local_mocked_bindings(
+    geocode = function(.tbl, ...) {
+      seen <<- names(.tbl)
+      # what Google's full results look like
+      .tbl$lat_temp <- 41; .tbl$lon_temp <- -81
+      .tbl$place_id <- "ChIJ_new"; .tbl$formatted_address <- "1 Main St, Town, XX 12345, USA"
+      .tbl$address_components <- list(NULL); .tbl$types <- list("school")
+      .tbl$geometry.location.lat <- 41
+      .tbl
+    },
+    .package = "tidygeocoder"
+  )
+  chunk <- rbind(geo_row("School A", "1 main st"), geo_row("School B", "2 oak ave"))
+  # Columns an earlier run left behind (from the cache), as in real chunks
+  chunk$address_components <- list(NULL, NULL); chunk$types <- list("x", "y")
+  chunk$geometry.location.lat <- c(1, 2)
+  expect_no_message(out <- geocode_chunk_step2(chunk, google_api_key = "unused"),
+                    message = "New names")
+  expect_setequal(seen, c(".geo_row", "query"))
+  expect_false(any(grepl("\\.\\.\\.[0-9]+$", names(out))))
+  expect_true(all(out$place_id == "ChIJ_new"))
+  expect_equal(out$lat, c(41, 41))
+})
+
+test_that("unused Google result columns are recognised for the cache", {
+  nms <- c("school_name", "lat", "lon", "place_id", "formatted_address", "geo_source",
+           "address_components", "types", "geometry.location.lat", "plus_code.global_code",
+           "partial_match", "place_id...13", "geometry.viewport.northeast.lng...24")
+  expect_setequal(.unused_google_cols(nms),
+                  c("address_components", "types", "geometry.location.lat", "plus_code.global_code",
+                    "partial_match", "place_id...13", "geometry.viewport.northeast.lng...24"))
 })

@@ -16,11 +16,17 @@ dqa_check_extreme_outliers(df, temp_data_dir, state = "state", threshold = 10)
 \item{threshold}{Multiplier threshold (default \code{10}).}
 }
 \value{
-A list with components \code{data} (unchanged) and \code{n_flagged}.
+A list with components \code{data} (unchanged), \code{n_flagged}
+  and \code{flagged} (the flagged rows).
 }
 \description{
 Flags rows where a school's enrollment in a given year is more than
 \code{threshold} times, or less than \code{1 / threshold} times, that
 school's median enrollment across all years.  Flagged rows are exported to
 \code{temp_data_dir}.
+}
+\details{
+As in \code{\link{dqa_check_enrollment_deviation}}, flagged rows
+  show \code{nces_k_enrollment} and \code{enrollment_to_nces} when the data
+  has NCES counts.
 }

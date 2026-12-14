@@ -52,6 +52,10 @@ A named list with the following components:
     \item{state_school_dir}{Raw files of an optional third school source (in
       \code{raw_data_dir}); the table built from them is
       \code{temp_data_dir/other_dat.csv}}
+    \item{nces_dir}{The NCES school directories, enrollment and reference
+      downloaded for the state (\code{processed/nces_*_<state>.rds}); it is
+      \code{temp_data_dir}, since they are public and free to download
+      again, and read by \code{\link{standardize_schools}}}
   }
 }
 \description{

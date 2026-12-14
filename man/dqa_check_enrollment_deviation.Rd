@@ -23,11 +23,22 @@ consistency).}
 \item{threshold}{Fractional deviation threshold (default \code{0.5} = 50\%).}
 }
 \value{
-A list with components \code{data} (unchanged) and \code{n_flagged}.
+A list with components \code{data} (unchanged), \code{n_flagged}
+  and \code{flagged} (the flagged rows).
 }
 \description{
 Flags rows where a school's enrollment deviates more than \code{threshold}
 (as a fraction) from that school's mean enrollment across all years.
 Flagged rows and the full year-history for flagged schools are exported to
 \code{temp_data_dir}.
+}
+\details{
+When the data has \code{nces_k_enrollment} (see
+  \code{\link{attach_enrollment}}), flagged rows also show it, with
+  \code{enrollment_to_nces} (enrollment divided by the NCES count, for rows
+  whose enrollment is not itself the NCES count).  A ratio near 1 suggests
+  the change across years is real; far from 1, the state's count may be
+  wrong.  Nothing is changed: fix counts with the
+  \code{enrollment_overrides} argument of
+  \code{\link{standardize_kinder_format}}.
 }

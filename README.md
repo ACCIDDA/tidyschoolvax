@@ -75,12 +75,13 @@ library(tidyschoolvax)
 paths <- setup_paths(project_root = here::here(), state = "ca")
 list2env(paths, envir = environment())
 
-# 2. Download state-agnostic data (GreatSchools.org, CDC VaxView)
+# 2. Download state-agnostic data (GreatSchools.org, CDC VaxView, NCES)
 download_agnostic_data(
   state            = "ca",
   state_name       = "California",
   greatschools_dir = temp_data_dir,   # the scraped table is written to processed/
-  vaxview_dir      = vaxview_dir
+  vaxview_dir      = vaxview_dir,
+  nces_dir         = nces_dir
 )
 
 # 3. Standardize school names, assign unique IDs, and geocode
@@ -90,6 +91,7 @@ school_vax_joined <- standardize_schools(
   review_dir       = review_dir,      # unmatched_school_review.csv goes here
   state_geo_dir    = state_geo_dir,
   state_dir        = state_dir,
+  nces_cache_dir   = nces_dir,
   addr_source_pref = "kinder"
 )
 
@@ -121,7 +123,68 @@ vaccine type, a column per year, flags for duplicate and missing years; also ava
 written at the top of `clean_data_dir`, the first as `cleaned_data_excluded_rows_all_types`. A single
 type without `series_subfolder` writes `cleaned_data_excluded_rows` beside `cleaned_data`.
 
+When step 3 recorded where each enrollment came from (`enrollment_source`: `state`, `nces_ccd`,
+`nces_pss`, `nces_pss_imputed` or `manual`), `cleaned_data` keeps it with `nces_k_enrollment`, and `cleaned_data_enrollment_sources`
+tabulates rows and enrollment by year and source (`summarise_enrollment_sources()`). The enrollment
+deviation and extreme-outlier checks show the NCES count and `enrollment_to_nces` beside each flagged
+row. They only flag: to fix a count, pass `enrollment_overrides` to `standardize_kinder_format()` in
+step 3, e.g. `data.frame(school_id = 123, year = 2017, enrollment = "nces")` or a number.
+
 See `vignette("preprocessing-orchestration", package = "tidyschoolvax")` for a complete, annotated walkthrough.
+
+## Choosing a denominator source
+
+Coverage needs a kindergarten count (the denominator) for every school and year. Step 3's
+`standardize_kinder_format()` picks where it comes from with `denominator`, and records the choice
+per row in `enrollment_source`:
+
+| `enrollment_source` | Count from |
+|---|---|
+| `state` | the state's own data (`enrollment_col`) |
+| `nces_ccd` | NCES Common Core of Data: kindergarten membership, public schools |
+| `nces_pss` | NCES Private School Survey: kindergarten enrollment (item P160), private schools |
+| `nces_pss_imputed` | a PSS count filled in for a year between editions (see below) |
+| `manual` | a per-school fix passed as `enrollment_overrides` |
+
+Step 2 adds the NCES count to every record it links to an NCES school (`nces_k_enrollment`, via
+`attach_enrollment()`), whatever denominator you choose, so it is always available to compare.
+
+**Which to use:**
+
+- **The state reports counts** (e.g. MD): keep the default, `denominator = "state"`. NCES is then a
+  cross-check: step 4 shows the NCES count beside every enrollment it flags.
+- **The state reports counts with gaps** (suppressed small schools, a missing year): use
+  `"state_then_nces"`. State counts are kept; NCES fills only the rows the state left empty.
+- **The state reports rates, and another state source has enrollment** (e.g. MA, whose DESE
+  kindergarten reports are joined in step 3): pass `rate_col` (and `exempt_rate_col` for a combined
+  exemption rate) with `"state"` or `"state_then_nces"`. Counts are then rate × enrollment.
+- **The state reports rates and nothing else:** use `denominator = "nces"` with `rate_col`. No
+  `enrollment_col` is needed.
+
+**What NCES can and can't give you:**
+
+- **Years.** CCD is released one to two years after the school year, so the newest years have no
+  public-school count; they are not filled from an earlier year. PSS is biennial (2013-14, 2015-16,
+  ...), so for the years between editions a private school's count is filled in from the editions
+  on either side: their average (rounded to the nearest whole number) when both report
+  kindergarteners, the one that does when the other reports none, and the edition before for the
+  newest off-year until the next edition is out. These rows are labelled `nces_pss_imputed`. Rows
+  with no count have no enrollment, and step 4 leaves them out (`missing_enrollment` in
+  `cleaned_data_excluded_rows`).
+- **Links.** A record gets an NCES count only if step 2 linked its school to an NCES school; check
+  how many did (`nces_id` in `kinder_vaccination_clean_02`). If the vaccination records report a
+  town, step 2's town check keeps same-named schools in different towns apart (`town_check`,
+  on by default). Without a town, review links for generic names (Center, Memorial, St. Mary)
+  before relying on `"nces"`.
+- **Agreement with state counts** (one-time checks): MA public schools matched DESE exactly for
+  99.6% of school-years; MA private schools matched DESE's non-public report exactly for 84% of
+  schools (93% within 10%); MD matched MDH's survey enrollment within 5% for 86%. Different agencies
+  count at different times of year, so small differences are expected.
+
+**Checking the result:** `cleaned_data_enrollment_sources` (step 4) gives rows, schools and
+enrollment by year and source. To fix one school-year's count, pass
+`enrollment_overrides = data.frame(school_id, year, enrollment)` to `standardize_kinder_format()`,
+with a number or `"nces"`; it is applied before rates become counts, and recorded as `manual`.
 
 ## Key Functions
 
@@ -135,7 +198,9 @@ See `vignette("preprocessing-orchestration", package = "tidyschoolvax")` for a c
 
 | Function | Description |
 |---|---|
-| `download_agnostic_data()` | Download GreatSchools.org and CDC VaxView data |
+| `download_agnostic_data()` | Download GreatSchools.org, CDC VaxView, NCES school directory and NCES kindergarten enrollment data |
+| `download_nces_directories()` | Download the NCES public (CCD) and private (PSS) school directories for a state |
+| `download_nces_k_enrollment()` | Download NCES (CCD) kindergarten enrollment for every public school in a state, by year |
 | `scrape_greatschools_schools()` | Scrape school listings from GreatSchools.org |
 | `combine_vaxview_data()` / `save_vaxview_parquet()` | Load and save CDC VaxView data |
 
@@ -144,6 +209,7 @@ See `vignette("preprocessing-orchestration", package = "tidyschoolvax")` for a c
 | Function | Description |
 |---|---|
 | `standardize_schools()` | Match school names across sources, assign IDs, and geocode |
+| `attach_enrollment()` | Add the NCES kindergarten count for each record's school and year as `nces_k_enrollment`: CCD for public schools, PSS for private ones (biennial; off-years filled from the neighbouring editions) (run by `standardize_schools()`; state counts are not replaced) |
 | `review_unmatched_schools()` | List the closest reference candidates for kindergarten schools that matched nothing, with a likely explanation (also written by `standardize_schools()` as `unmatched_school_review.csv`) |
 | `clean_kinder_data()` | Clean and standardize kindergarten vaccination data |
 | `clean_doe_data()` | Clean Department of Education school roster data |
@@ -194,7 +260,9 @@ data_processing/                     intermediate data only
     │     kinder_dat, doe_dat, greatschools_dat          .parquet
     │     kinder_vaccination_clean_02, _03               .parquet
     │     other_dat (optional third source)              .csv or .xlsx
-    │     nces_reference_<st>.rds
+    │     nces_reference_<st>.rds, nces_ccd/pss_directory_<st>.rds,
+    │     nces_ccd_k_enrollment_<st>.rds         public NCES downloads
+    │     town_boundaries_v3_<st>.rds            Census towns (public)
     │     step reports                                   .csv
     └── geocoding/                T  geocoded_cache.parquet, status_cache.parquet
 
@@ -203,8 +271,10 @@ source/tidyschoolvax/<st>/        T  01_download.R, 03_state_cleaning.R, runner 
 output/tidyschoolvax/<st>/        T  final outputs
 ├── <series>/                        e.g. mmr/, all_required/
 │     cleaned_data.csv
+│     cleaned_data_enrollment_sources.csv        when step 3 recorded enrollment_source
 │     obs, locations, obs_populations, linkage_key       .parquet
 ├── cleaned_data_all_types.csv                    states with 2+ series
+├── cleaned_data_enrollment_sources_all_types.csv states with 2+ series
 ├── cleaned_data_excluded_rows_all_types.csv
 └── cleaned_data_years_by_school.csv
 

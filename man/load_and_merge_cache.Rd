@@ -4,7 +4,7 @@
 \alias{load_and_merge_cache}
 \title{Load a geocoding cache and merge it into the unique-schools table}
 \usage{
-load_and_merge_cache(unique_schools, save_path)
+load_and_merge_cache(unique_schools, save_path, max_dist_m = 1000)
 }
 \arguments{
 \item{unique_schools}{A data frame of unique schools with at least a
@@ -12,6 +12,13 @@ load_and_merge_cache(unique_schools, save_path)
 
 \item{save_path}{Character scalar.  Full path to the \code{.parquet} cache file
 written by \code{run_full_geocoding}.}
+
+\item{max_dist_m}{A cached \code{place_id} is only copied onto a school
+that already has coordinates when the cached place is within this many
+metres of them.  Cached \code{place_id}s seen at locations further apart
+than this are never copied (see \code{.ambiguous_place_ids()}).  Either
+way the school is left without a \code{place_id}, so the next step looks
+it up from the school's own address.}
 }
 \value{
 The \code{unique_schools} data frame augmented with cached geocoding

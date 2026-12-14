@@ -110,6 +110,46 @@ consolidate_api_cols <- function(df, col_name) {
   df[, !names(df) %in% extra_cols, drop = FALSE]
 }
 
+# Internal: geocode `df$query` with Google and return `df` with four new
+# columns -- lat_temp, lon_temp, place_id_google, formatted_address_google.
+# Only the query is sent to tidygeocoder: handing it the whole table, which
+# can already hold Google result columns (address_components, types,
+# geometry.*, ...) from earlier runs, made it add a second copy of each, and R
+# renamed both with ...N suffixes ("New names:" messages; and caches that grew
+# by hundreds of columns). Only these four fields are used anywhere.
+.google_geocode <- function(df) {
+  q <- tibble::tibble(.geo_row = seq_len(nrow(df)), query = df$query)
+  res <- tidygeocoder::geocode(q, address = query, method = "google",
+                               lat = lat_temp, long = lon_temp, full_results = TRUE)
+  res <- consolidate_api_cols(res, "place_id")
+  res <- consolidate_api_cols(res, "formatted_address")
+  pick <- function(col) {
+    if (col %in% names(res)) res[[col]][match(seq_len(nrow(df)), res$.geo_row)] else NA_character_
+  }
+  df$lat_temp <- as.numeric(pick("lat_temp"))
+  df$lon_temp <- as.numeric(pick("lon_temp"))
+  df$place_id_google          <- as.character(pick("place_id"))
+  df$formatted_address_google <- as.character(pick("formatted_address"))
+  df
+}
+
+# Internal: names of Google geocoding result columns the package doesn't use
+# (and their ...N copies), dropped before the cache is saved.
+.unused_google_cols <- function(nms) {
+  nms[grepl("^(address_components|types|geometry\\.|plus_code\\.|partial_match|postcode_localities|navigation_points)", nms) |
+        grepl("\\.\\.\\.[0-9]+$", nms)]
+}
+
+# Internal: merge .google_geocode()'s place_id and formatted_address into the
+# existing columns, keeping an existing value (as the old ...N consolidation did).
+.merge_google_ids <- function(df) {
+  for (col in c("place_id", "formatted_address")) {
+    new <- df[[paste0(col, "_google")]]
+    df[[col]] <- if (col %in% names(df)) dplyr::coalesce(as.character(df[[col]]), new) else new
+  }
+  df[, setdiff(names(df), c("place_id_google", "formatted_address_google")), drop = FALSE]
+}
+
 # ------------------------------------------------------------------------------
 # STEP 1: Load Cache and Merge
 # ------------------------------------------------------------------------------
@@ -125,11 +165,17 @@ consolidate_api_cols <- function(df, col_name) {
 #'   \code{school_name} column.
 #' @param save_path Character scalar.  Full path to the \code{.parquet} cache file
 #'   written by \code{run_full_geocoding}.
+#' @param max_dist_m A cached \code{place_id} is only copied onto a school
+#'   that already has coordinates when the cached place is within this many
+#'   metres of them.  Cached \code{place_id}s seen at locations further apart
+#'   than this are never copied (see \code{.ambiguous_place_ids()}).  Either
+#'   way the school is left without a \code{place_id}, so the next step looks
+#'   it up from the school's own address.
 #'
 #' @return The \code{unique_schools} data frame augmented with cached geocoding
 #'   columns where available.
 #' @keywords internal
-load_and_merge_cache <- function(unique_schools, save_path) {
+load_and_merge_cache <- function(unique_schools, save_path, max_dist_m = 1000) {
 
   # Prefer a composite (school_name, county_std) cache key when both frames
   # have county_std, so two different schools that happen to share a name in
@@ -179,26 +225,43 @@ load_and_merge_cache <- function(unique_schools, save_path) {
 
     # Build cache_1a with only columns that actually exist in the cache
     has_fmt_1a <- "formatted_address" %in% names(cache)
-    cache_1a <- if (has_fmt_1a) {
-      cache %>%
-        dplyr::select(dplyr::all_of(key_cols_1),
-                      place_id_cache          = place_id,
-                      formatted_address_cache = formatted_address)
-    } else {
-      cache %>%
-        dplyr::select(dplyr::all_of(key_cols_1), place_id_cache = place_id)
-    }
+    has_ll_1a  <- all(c("lat", "lon") %in% names(cache))
+    cache_1a <- cache %>%
+      dplyr::select(dplyr::all_of(key_cols_1),
+                    place_id_cache = place_id,
+                    dplyr::any_of(c(formatted_address_cache = "formatted_address",
+                                    lat_1a = "lat", lon_1a = "lon")))
+
+    # A cached place_id is only copied when it belongs where this school is.
+    # It is matched on name + county, and a name-only geocode can return a
+    # same-named school in another town (MA: Plymouth's Cold Spring received
+    # Belchertown's place_id). Copied onto a school whose own coordinates are
+    # elsewhere, it then carries that other school's NCES link and status.
+    bad_ids <- if (has_ll_1a) {
+      .ambiguous_place_ids(cache_raw$place_id, cache_raw$lat, cache_raw$lon,
+                           max_spread_m = max_dist_m)
+    } else character(0)
 
     result <- result %>%
       dplyr::left_join(cache_1a, by = key_cols_1) %>%
       dplyr::mutate(
         dplyr::across(dplyr::any_of(c("place_id_cache", "formatted_address_cache")),
                       as.character),
+        # A cached row far from the school's own coordinates describes some
+        # other place: neither its place_id nor its address is copied. (A
+        # school with no coordinates of its own is never "far".)
+        too_far_1a = if (has_ll_1a) {
+          !is.na(lat) & !is.na(lon) & !is.na(lat_1a) & !is.na(lon_1a) &
+            .haversine_m(lat, lon, as.numeric(lat_1a), as.numeric(lon_1a)) > max_dist_m
+        } else FALSE,
+        place_id_cache = dplyr::if_else(too_far_1a | place_id_cache %in% bad_ids,
+                                        NA_character_, place_id_cache),
         got_place_id_from_cache = is.na(place_id) & !is.na(place_id_cache),
         place_id = dplyr::coalesce(place_id, place_id_cache),
         # Only coalesce formatted_address if the cache column was actually joined
         formatted_address = if (has_fmt_1a)
-          dplyr::coalesce(formatted_address, formatted_address_cache)
+          dplyr::coalesce(formatted_address,
+                          dplyr::if_else(too_far_1a, NA_character_, formatted_address_cache))
         else
           formatted_address,
         geo_source = dplyr::if_else(
@@ -208,7 +271,8 @@ load_and_merge_cache <- function(unique_schools, save_path) {
         )
       ) %>%
       dplyr::select(-place_id_cache,
-                    -dplyr::any_of("formatted_address_cache"),
+                    -dplyr::any_of(c("formatted_address_cache", "lat_1a", "lon_1a",
+                                     "too_far_1a")),
                     -got_place_id_from_cache)
   }
   
@@ -248,6 +312,19 @@ load_and_merge_cache <- function(unique_schools, save_path) {
                       as.numeric)
       )
     
+    # A cached row describing a place far from this school's own coordinates
+    # is not copied onto it. An ambiguous place_id is NOT a reason to skip
+    # the row's coordinates and address: what goes wrong in such rows is the
+    # place_id (rejected in step 1a), and without the cached coordinates a
+    # school with none of its own falls back to a name-only geocode, which
+    # can land on a same-named school far away (MA: "Center", Longmeadow).
+    if (all(c("lat_cache", "lon_cache") %in% names(result))) {
+      far_1b <- !is.na(result$lat) & !is.na(result$lon) &
+        !is.na(result$lat_cache) & !is.na(result$lon_cache) &
+        .haversine_m(result$lat, result$lon, result$lat_cache, result$lon_cache) > max_dist_m
+      result$needs_cache_data <- result$needs_cache_data & !far_1b
+    }
+
     fill_pairs <- list(
       list(cache_col = "lat_cache",               orig_col = "lat"),
       list(cache_col = "lon_cache",               orig_col = "lon"),
@@ -307,6 +384,27 @@ load_and_merge_cache <- function(unique_schools, save_path) {
   
   return(result)
 }
+# Internal: place_ids recorded at locations more than max_spread_m apart. A
+# place has one location, so such a place_id was attached to some school
+# whose coordinates came from somewhere else, and neither its location nor
+# what it links to can be trusted.
+.ambiguous_place_ids <- function(place_id, lat, lon, max_spread_m = 1000) {
+  d <- tibble::tibble(place_id = as.character(place_id),
+                      lat = suppressWarnings(as.numeric(lat)),
+                      lon = suppressWarnings(as.numeric(lon)))
+  d <- d[!is.na(d$place_id) & d$place_id != "" & !is.na(d$lat) & !is.na(d$lon), ]
+  if (nrow(d) == 0) return(character(0))
+  # Largest distance between any two recorded locations (a bounding box's
+  # diagonal would overstate it: three points 800 m apart span ~1.06 km).
+  d <- d[d$place_id %in% d$place_id[duplicated(d$place_id)], , drop = FALSE]
+  if (nrow(d) == 0) return(character(0))
+  max_pair <- vapply(split(d, d$place_id), function(g) {
+    ij <- utils::combn(nrow(g), 2)
+    max(.haversine_m(g$lat[ij[1, ]], g$lon[ij[1, ]], g$lat[ij[2, ]], g$lon[ij[2, ]]))
+  }, numeric(1))
+  names(max_pair)[max_pair > max_spread_m]
+}
+
 # ------------------------------------------------------------------------------
 # STEP 2: Geocode schools WITH valid address but missing coords or place_id
 # ------------------------------------------------------------------------------
@@ -361,19 +459,9 @@ geocode_chunk_step2 <- function(chunk_df, google_api_key) {
                                dplyr::coalesce(to_geocode$zip, "")))))
   }
 
-  geocoded <- to_geocode %>%
-    tidygeocoder::geocode(
-      address = query,
-      method = "google",
-      lat = lat_temp,
-      long = lon_temp,
-      full_results = TRUE
-    )
+  geocoded <- .google_geocode(to_geocode)
   .log_geocoding_calls(geocoded, "geocode_chunk_step2")
-
-  # Consolidate duplicate API columns (place_id...33, formatted_address...34, etc.)
-  geocoded <- consolidate_api_cols(geocoded, "place_id")
-  geocoded <- consolidate_api_cols(geocoded, "formatted_address")
+  geocoded <- .merge_google_ids(geocoded)
 
   geocoded <- geocoded %>%
     dplyr::mutate(
@@ -444,19 +532,9 @@ geocode_chunk_step3 <- function(chunk_df, google_api_key) {
                              place_key = to_geocode$query))
   }
 
-  geocoded <- to_geocode %>%
-    tidygeocoder::geocode(
-      address = query,
-      method = "google",
-      lat = lat_temp,
-      long = lon_temp,
-      full_results = TRUE
-    )
+  geocoded <- .google_geocode(to_geocode)
   .log_geocoding_calls(geocoded, "geocode_chunk_step3")
-
-  # Consolidate duplicate API columns (place_id...33, formatted_address...34, etc.)
-  geocoded <- consolidate_api_cols(geocoded, "place_id")
-  geocoded <- consolidate_api_cols(geocoded, "formatted_address")
+  geocoded <- .merge_google_ids(geocoded)
 
   geocoded <- geocoded %>%
     dplyr::mutate(
@@ -797,6 +875,11 @@ run_full_geocoding <- function(unique_schools, geo_dir, google_api_key,
         dplyr::distinct(dplyr::across(dplyr::all_of(key_cols)), .keep_all = TRUE)
     }
   }
+  # Keep the cache to the columns the package uses (older caches can carry
+  # hundreds of unused or ...N-suffixed Google columns).
+  results_to_save <- results_to_save[, setdiff(names(results_to_save),
+                                               .unused_google_cols(names(results_to_save))),
+                                     drop = FALSE]
   if (.api_dry_run()) {
     cat("Dry run: cache not written.\n")
   } else {
@@ -1617,29 +1700,47 @@ report_unmatched_schools <- function(df, out_dir) {
 #'   \code{run_school_status_with_cache}) containing \code{school_id},
 #'   \code{school_name}, \code{lat}, \code{lon}, \code{addr_clean},
 #'   \code{city}, \code{zip}, \code{state}, and \code{business_status}.
+#'   If it also has \code{nces_id} (and \code{business_source}), those are
+#'   carried through as \code{nces_id} and \code{nces_source}.
 #'
-#' @return \code{school_vax_long} with geocoding and status columns added.
+#' @return \code{school_vax_long} with geocoding and status columns added,
+#'   including \code{nces_id} and \code{nces_source} (\code{NA} when the
+#'   school was not linked to NCES).
 #' @export
 merge_geocoding_results <- function(school_vax_long, schools_status) {
   
   # 1. DROP the old/wrong coordinates from the long-form data
   # This ensures the new coordinates from schools_status actually flow in
   school_vax_long <- school_vax_long %>%
-    dplyr::select(-dplyr::any_of(c("lat", "lon", "addr_clean", "city", "zip", "state")))
+    dplyr::select(-dplyr::any_of(c("lat", "lon", "addr_clean", "city", "zip", "state",
+                                   "nces_id", "nces_source")))
   
-  # 2. Create the clean lookup table from schools_status
+  # 2. Create the clean lookup table from schools_status.
+  # nces_id is set by run_school_status_with_cache() when a school's
+  # place_id was linked to NCES; its source (CCD vs PSS) is in
+  # business_source for those rows.
+  if (!"nces_id" %in% names(schools_status)) schools_status$nces_id <- NA_character_
+  schools_status$nces_source <- if ("business_source" %in% names(schools_status)) {
+    ifelse(is.na(schools_status$nces_id), NA_character_,
+           as.character(schools_status$business_source))
+  } else {
+    NA_character_
+  }
+
   geo_lookup <- schools_status %>%
     dplyr::select(
       school_id, school_name, lat, lon, 
-      addr_clean, city, zip, state, business_status
+      addr_clean, city, zip, state, business_status, nces_id, nces_source
     ) %>%
     # Ensure character types to avoid the "Logical vs Character" error
-    dplyr::mutate(across(c(addr_clean, city, zip, state, business_status), as.character)) %>%
+    dplyr::mutate(across(c(addr_clean, city, zip, state, business_status,
+                           nces_id, nces_source), as.character)) %>%
     dplyr::distinct()
   
   # 3. Preparation: Create empty target columns in school_vax_long 
   # We initialize them as NAs so rows_patch has a "hole" to fill
-  target_char_cols <- c("addr_clean", "city", "zip", "state", "business_status")
+  target_char_cols <- c("addr_clean", "city", "zip", "state", "business_status",
+                        "nces_id", "nces_source")
   target_num_cols  <- c("lat", "lon")
   
   for(col in target_char_cols) { school_vax_long[[col]] <- NA_character_ }

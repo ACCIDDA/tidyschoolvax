@@ -34,7 +34,11 @@ One row per matched \code{place_id} with \code{nces_id},
 \description{
 A place matches an NCES school when the two are within \code{max_dist_m}
 metres and their standardized names (\code{\link{standardized_school_name}})
-have Jaro-Winkler similarity of at least \code{min_name_sim}. Every name
+agree: Jaro-Winkler similarity of at least \code{min_name_sim}, or every
+word of the shorter name appearing in the longer one, when the shorter has
+a distinctive word ("Kennelly" and "E. B. Kennelly"; not just "Elementary
+School") and the longer one adds no word for another grade level
+("Martin School" is not "Manchester Preschool Center at Martin"). Every name
 NCES has listed for the school counts, so a renamed school still matches on
 its former name. A place may carry several candidate names (one row each,
 e.g. the source-data name and Google's name); the best-scoring pair of names
@@ -42,6 +46,8 @@ is used. More than \code{min_name_share} of a place's names must match the
 school: a county-level result or a district office address can carry many
 different schools, and a match for one of them says nothing about the rest.
 When several NCES schools
-qualify, one with a known open status is preferred (a new school on the
-site of a closed one), then the most similar name, then the nearest.
+qualify, ones whose names pass the similarity test come before ones whose
+names only nest, then one with a known open status is preferred (a new
+school on the site of a closed one), then the most similar name, then the
+nearest.
 }

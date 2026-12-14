@@ -91,7 +91,8 @@ read_cleaned_data <- function(path) {
     school_id = readr::col_integer(), year = readr::col_integer(),
     enrollment = readr::col_integer(), current = readr::col_integer(),
     med_exempt = readr::col_integer(), rel_exempt = readr::col_integer(),
-    total_exempt = readr::col_integer(), excluded_note = readr::col_character(),
+    total_exempt = readr::col_integer(), nces_k_enrollment = readr::col_integer(),
+    excluded_note = readr::col_character(),
     zip = readr::col_character(), lat = readr::col_double(), lon = readr::col_double()
   )
   # only name columns that are in the file, so tables without e.g. `zip` (the
